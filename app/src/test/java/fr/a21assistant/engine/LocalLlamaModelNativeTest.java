@@ -45,10 +45,8 @@ public class LocalLlamaModelNativeTest {
             if (type.equals("action")) {
                 ActionSpec spec = rig.registry.spec(json.getString("action"));
                 assertNotNull("action du catalogue : " + out, spec);
-                for (String k : JSONObject.getNames(json.getJSONObject("params")) == null
-                        ? new String[0] : JSONObject.getNames(json.getJSONObject("params"))) {
-                    assertNotNull("paramètre déclaré : " + out, spec.param(k));
-                }
+                java.util.Iterator<String> keys = json.getJSONObject("params").keys();
+                while (keys.hasNext()) assertNotNull("paramètre déclaré : " + out, spec.param(keys.next()));
             }
             System.out.println("« " + p + " » → " + out);
         }
