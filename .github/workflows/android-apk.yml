@@ -32,6 +32,13 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Install CMake for the native model library (llama.cpp)
+        shell: bash
+        run: |
+          SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
+          yes | "$SDKMANAGER" --install "cmake;3.31.6" > /dev/null
+          ls "$ANDROID_HOME/cmake"
+
       - name: Run assistance engine unit tests
         run: gradle :app:testDebugUnitTest --no-daemon
 
