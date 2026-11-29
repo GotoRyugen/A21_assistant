@@ -18,23 +18,27 @@ import fr.a21assistant.engine.CompositeInterpreter;
 import fr.a21assistant.engine.ConfirmationPolicy;
 import fr.a21assistant.engine.EngineJournal;
 import fr.a21assistant.engine.IntentInterpreter;
+import fr.a21assistant.engine.LanguageModel;
 import fr.a21assistant.engine.MemoryStore;
 import fr.a21assistant.engine.ModelInterpreter;
-import fr.a21assistant.engine.OpenAiCompatibleModel;
 import fr.a21assistant.engine.RuleInterpreter;
 import fr.a21assistant.engine.StandardActions;
 
-/** Noyau partagé par les écrans : moteur, mémoire, réglages. Un seul par application. */
+/**
+ * Noyau partagé par les écrans : moteur, mémoire, modèle embarqué, réglages.
+ * Aucun serveur : la compréhension se fait par les règles puis par Qwen dans le téléphone.
+ */
 final class A21Core {
-    static final String DEFAULT_MODEL = "qwen2.5:3b-instruct";
     private static A21Core instance;
 
     final Context app;
     final ExecutorService worker = Executors.newSingleThreadExecutor();
-    final SharedPreferences modelPrefs;
+    final SharedPreferences prefs;
     final SharedPreferences relayPrefs;
     final AssistantEngine engine;
+    final LocalModelManager localModel;
     private final RuleInterpreter rules;
+    private volatile LanguageModel model;
     volatile PyObject memoryBridge;
     volatile MemoryStore memoryStore;
     volatile String memoryInfo = "Mémoire : démarrage…";
@@ -46,7 +50,7 @@ final class A21Core {
 
     private A21Core(Context app) {
         this.app = app;
-        modelPrefs = app.getSharedPreferences("a21_model", Context.MODE_PRIVATE);
+        prefs = app.getSharedPreferences("a21_model", Context.MODE_PRIVATE);
         relayPrefs = app.getSharedPreferences("a21_relay", Context.MODE_PRIVATE);
         ActionRegistry registry = new ActionRegistry();
         rules = StandardActions.install(registry, new AndroidDeviceControls(app),
@@ -56,50 +60,49 @@ final class A21Core {
                     return m;
                 },
                 this::statusText);
-        engine = new AssistantEngine(registry, buildInterpreter(), policy(), System::currentTimeMillis,
-                new EngineJournal(300));
+        engine = new AssistantEngine(registry, rules, policy(), System::currentTimeMillis, new EngineJournal(300));
+        localModel = new LocalModelManager(app, this, prefs);
         worker.execute(this::initializeMemory);
+        localModel.loadInstalled();   // réglage automatique : le modèle installé se charge seul
     }
 
-    /** Relit les réglages (après un réglage automatique ou manuel). */
+    /** Branche (ou débranche avec null) le modèle embarqué dans le moteur. */
+    void useLocalModel(LanguageModel m) {
+        model = m;
+        reloadSettings();
+    }
+
     void reloadSettings() {
-        engine.setInterpreter(buildInterpreter());
+        LanguageModel m = model;
+        IntentInterpreter i = m == null ? rules
+                : new CompositeInterpreter(rules, new ModelInterpreter(m, prefs.getBoolean("conversation", true)));
+        engine.setInterpreter(i);
         engine.setPolicy(policy());
     }
 
-    boolean modelEnabled() { return modelPrefs.getBoolean("enabled", false); }
-    boolean autoMode() { return modelPrefs.getBoolean("auto", true); }
+    boolean modelActive() { return model != null; }
 
-    private IntentInterpreter buildInterpreter() {
-        if (!modelEnabled()) return rules;
-        try {
-            OpenAiCompatibleModel model = new OpenAiCompatibleModel(
-                    modelPrefs.getString("url", ""),
-                    modelPrefs.getString("model", DEFAULT_MODEL),
-                    modelPrefs.getString("key", ""),
-                    60_000,
-                    modelPrefs.getBoolean("json_mode", true));
-            return new CompositeInterpreter(rules, new ModelInterpreter(model, modelPrefs.getBoolean("conversation", true)));
-        } catch (IllegalArgumentException e) {
-            return rules;
+    boolean relayEnabled() { return relayPrefs.getBoolean("enabled", false); }
+
+    private ConfirmationPolicy policy() {
+        return prefs.getBoolean("strict", false) ? ConfirmationPolicy.strict() : ConfirmationPolicy.standard();
+    }
+
+    /** Pour l'en-tête : « Qwen 2.5 · hors ligne » ou « Commandes locales ». */
+    String brainLabel() {
+        switch (localModel.state()) {
+            case PRET: return localModel.installedLabel() + " · hors ligne";
+            case CHARGEMENT: return "Chargement du modèle…";
+            case TELECHARGEMENT: return "Installation du modèle " + Math.max(0, localModel.percent()) + " %";
+            default: return "Commandes locales";
         }
     }
 
-    private ConfirmationPolicy policy() {
-        return modelPrefs.getBoolean("strict", false) ? ConfirmationPolicy.strict() : ConfirmationPolicy.standard();
-    }
-
-    /** Description courte pour l'en-tête : « Qwen2.5 3b · Ollama » ou « Commandes locales ». */
-    String brainLabel() {
-        if (!modelEnabled()) return "Commandes locales";
-        String host = modelPrefs.getString("url", "").replaceAll("^https?://", "").replaceAll("[:/].*$", "");
-        return modelPrefs.getString("model", DEFAULT_MODEL) + " · " + modelPrefs.getString("kind", "serveur") + " (" + host + ")";
-    }
-
     String statusText() {
-        return "A21 est prêt.\nCompréhension : " + engine.interpreter().name()
-                + "\nConfirmation : " + (modelPrefs.getBoolean("strict", false) ? "stricte" : "standard")
+        return "A21 est prêt, sans serveur.\nCompréhension : " + engine.interpreter().name()
+                + "\nConfirmation : " + (prefs.getBoolean("strict", false) ? "stricte" : "standard")
                 + "\n" + memoryInfo
+                + "\nRelais ChatGPT : " + (relayEnabled() ? "activé" : "désactivé")
                 + "\nActions disponibles : " + engine.registry().all().size() + ".";
     }
 

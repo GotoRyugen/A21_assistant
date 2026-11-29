@@ -8,7 +8,6 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -18,14 +17,12 @@ import android.widget.TextView;
 import java.util.List;
 
 import fr.a21assistant.engine.EngineJournal;
-import fr.a21assistant.engine.OpenAiCompatibleModel;
 
 /** Réglages : tout est automatique par défaut ; la saisie manuelle reste disponible dans « Avancé ». */
 public class SettingsActivity extends Activity {
     private A21Core core;
     private TextView modelStatus;
     private TextView progress;
-    private Button searchButton;
     private TextView memoryText;
 
     @Override protected void onCreate(Bundle state) {
@@ -54,7 +51,7 @@ public class SettingsActivity extends Activity {
         page.addView(relaySection(), Ui.matchWrap(this, 14));
         page.addView(otherSection(), Ui.matchWrap(this, 14));
 
-        TextView version = Ui.text(this, "A21 Assistant 0.6.0 · moteur indépendant du modèle", 12, Ui.MUTED);
+        TextView version = Ui.text(this, "A21 Assistant 0.7.0 · Qwen dans le téléphone, sans serveur", 12, Ui.MUTED);
         version.setGravity(Gravity.CENTER);
         page.addView(version, Ui.matchWrap(this, 20));
 
@@ -66,110 +63,114 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        refreshModelStatus();
+        core.localModel.setListener(this::onModelChange);
     }
 
-    // ------------------------------------------------------------------ modèle
+    @Override protected void onPause() {
+        core.localModel.setListener(null);
+        super.onPause();
+    }
+
+    // ------------------------------------------------------------------ modèle embarqué
+
+    private static final int IMPORT_REQUEST = 7;
+    private Button installButton;
+    private Button otherButton;
+    private Button pauseButton;
+    private Button toggleButton;
 
     private View modelSection() {
+        LocalModelManager lm = core.localModel;
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.bold(this, "Intelligence", 18, Ui.TEXT));
+        card.addView(Ui.bold(this, "Intelligence (dans le téléphone)", 18, Ui.TEXT));
         modelStatus = Ui.text(this, "", 14, Ui.MUTED);
         modelStatus.setPadding(0, dp(6), 0, 0);
         card.addView(modelStatus);
-
-        Switch auto = toggle("Réglage automatique",
-                "Trouve le modèle IA sur ton Wi-Fi (Ollama, LM Studio…) et le règle seul", core.autoMode());
-        auto.setOnCheckedChangeListener((b, on) -> core.modelPrefs.edit().putBoolean("auto", on).apply());
-        card.addView(auto, Ui.matchWrap(this, 12));
-
-        searchButton = Ui.button(this, "Rechercher le modèle maintenant", true);
-        searchButton.setOnClickListener(v -> runAutoConfig());
-        card.addView(searchButton, Ui.matchWrap(this, 12));
-
         progress = Ui.text(this, "", 13, Ui.ACCENT);
-        progress.setPadding(0, dp(8), 0, 0);
-        progress.setVisibility(View.GONE);
+        progress.setPadding(0, dp(6), 0, 0);
         card.addView(progress);
 
-        Button rulesOnly = Ui.button(this, "Utiliser seulement les commandes locales", false);
-        rulesOnly.setOnClickListener(v -> {
-            core.modelPrefs.edit().putBoolean("enabled", false).putBoolean("auto", false).apply();
-            auto.setChecked(false);
-            core.reloadSettings();
-            refreshModelStatus();
+        LocalModelManager.Entry rec = lm.recommended();
+        LocalModelManager.Entry other = rec == LocalModelManager.MEDIUM ? LocalModelManager.SMALL : LocalModelManager.MEDIUM;
+        installButton = Ui.button(this, "Installer " + rec.label + " · " + rec.size + " (conseillé)", true);
+        installButton.setOnClickListener(v -> confirmDownload(rec));
+        card.addView(installButton, Ui.matchWrap(this, 12));
+        otherButton = Ui.button(this, "Installer plutôt " + other.label + " · " + other.size, false);
+        otherButton.setOnClickListener(v -> confirmDownload(other));
+        card.addView(otherButton, Ui.matchWrap(this, 8));
+        pauseButton = Ui.button(this, "Mettre le téléchargement en pause", false);
+        pauseButton.setOnClickListener(v -> lm.cancelDownload());
+        card.addView(pauseButton, Ui.matchWrap(this, 8));
+        Button importFile = Ui.button(this, "Importer un fichier GGUF du téléphone (sans Internet)", false);
+        importFile.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, IMPORT_REQUEST);
         });
-        card.addView(rulesOnly, Ui.matchWrap(this, 8));
+        card.addView(importFile, Ui.matchWrap(this, 8));
+        toggleButton = Ui.button(this, "", false);
+        toggleButton.setOnClickListener(v -> {
+            if (lm.state() == LocalModelManager.State.PRET) lm.unload();
+            else lm.loadInstalled();
+        });
+        card.addView(toggleButton, Ui.matchWrap(this, 8));
 
-        Button advanced = Ui.button(this, "Avancé : saisir l'adresse à la main", false);
-        advanced.setOnClickListener(v -> manualModel(auto));
-        card.addView(advanced, Ui.matchWrap(this, 8));
-
-        card.addView(note("Le PC doit être sur le même Wi-Fi, avec Ollama lancé (OLLAMA_HOST=0.0.0.0) "
-                + "et le port 11434 autorisé dans le pare-feu. Changer de modèle ne change ni les actions "
+        card.addView(note("Le modèle tourne entièrement dans le téléphone : aucun serveur, rien n'est envoyé. "
+                + "Seul le téléchargement initial utilise Internet (une fois). Taille et nombre de cœurs "
+                + "sont réglés automatiquement selon le téléphone. Changer de modèle ne change ni les actions "
                 + "ni les confirmations."));
         return card;
     }
 
-    private void refreshModelStatus() {
-        if (core.modelEnabled()) {
-            modelStatus.setText("Actif : " + core.brainLabel()
-                    + (core.modelPrefs.getLong("auto_at", 0) > 0 ? "\nRéglé automatiquement." : ""));
-            modelStatus.setTextColor(Ui.OK);
-        } else {
-            modelStatus.setText("Aucun modèle IA : seules les commandes explicites sont comprises.");
-            modelStatus.setTextColor(Ui.WARN);
-        }
-    }
-
-    private void runAutoConfig() {
-        searchButton.setEnabled(false);
-        progress.setVisibility(View.VISIBLE);
-        progress.setText("Recherche…");
-        AutoConfig.run(this, core, new AutoConfig.Listener() {
-            @Override public void onProgress(String m) { progress.setText(m); }
-            @Override public void onDone(boolean ok, String m) {
-                searchButton.setEnabled(true);
-                progress.setText(m);
-                progress.setTextColor(ok ? Ui.OK : Ui.WARN);
-                refreshModelStatus();
-            }
-        });
-    }
-
-    private void manualModel(Switch auto) {
-        LinearLayout f = form();
-        EditText url = field(f, "http://192.168.1.20:11434/v1", core.modelPrefs.getString("url", ""), false);
-        EditText model = field(f, A21Core.DEFAULT_MODEL, core.modelPrefs.getString("model", A21Core.DEFAULT_MODEL), false);
-        EditText key = field(f, "Clé (facultative, vide pour Ollama)", core.modelPrefs.getString("key", ""), true);
-        CheckBox json = new CheckBox(this);
-        json.setText("Forcer la sortie JSON (décocher si le serveur la refuse)");
-        json.setChecked(core.modelPrefs.getBoolean("json_mode", true));
-        f.addView(json);
+    private void confirmDownload(LocalModelManager.Entry e) {
+        String metered = core.localModel.onMeteredNetwork()
+                ? "\n\n⚠ Tu es sur les données mobiles : le téléchargement peut être décompté de ton forfait." : "";
         new AlertDialog.Builder(this)
-                .setTitle("Modèle manuel")
-                .setMessage("Désactive le réglage automatique. HTTP accepté seulement sur le réseau local.")
-                .setView(f)
+                .setTitle("Installer " + e.label + " ?")
+                .setMessage("Téléchargement unique de " + e.size + " depuis la page officielle de Qwen "
+                        + "(huggingface.co). Ensuite, plus aucune connexion n'est nécessaire." + metered)
                 .setNegativeButton("Annuler", null)
-                .setPositiveButton("Enregistrer", (d, w) -> {
-                    String u = url.getText().toString().trim();
-                    String m = model.getText().toString().trim();
-                    if (m.isEmpty()) m = A21Core.DEFAULT_MODEL;
-                    try {
-                        new OpenAiCompatibleModel(u, m, "", 1000, true);
-                    } catch (IllegalArgumentException e) {
-                        modelStatus.setText("Non enregistré : " + e.getMessage());
-                        modelStatus.setTextColor(Ui.DANGER);
-                        return;
-                    }
-                    core.modelPrefs.edit().putBoolean("enabled", true).putBoolean("auto", false)
-                            .putString("url", u).putString("model", m).putString("kind", "manuel")
-                            .putString("key", key.getText().toString().trim())
-                            .putBoolean("json_mode", json.isChecked()).putLong("auto_at", 0).apply();
-                    auto.setChecked(false);
-                    core.reloadSettings();
-                    refreshModelStatus();
-                }).show();
+                .setPositiveButton("Installer", (d, w) -> core.localModel.download(e))
+                .show();
+    }
+
+    private void onModelChange(LocalModelManager.State s, String msg, int pct) {
+        LocalModelManager lm = core.localModel;
+        boolean installed = lm.installedFile() != null;
+        switch (s) {
+            case PRET:
+                modelStatus.setText("Actif : " + lm.installedLabel() + " (" + LocalModelManager.threads() + " cœurs).");
+                modelStatus.setTextColor(Ui.OK);
+                break;
+            case NON_PRIS_EN_CHARGE:
+            case ERREUR:
+                modelStatus.setText(installed ? "Installé : " + lm.installedLabel() + " (inactif)." : "Aucun modèle installé.");
+                modelStatus.setTextColor(Ui.WARN);
+                break;
+            default:
+                modelStatus.setText(installed ? "Installé : " + lm.installedLabel() + "."
+                        : "Aucun modèle : seules les commandes explicites sont comprises.");
+                modelStatus.setTextColor(installed ? Ui.MUTED : Ui.WARN);
+        }
+        progress.setText(msg);
+        boolean busy = s == LocalModelManager.State.TELECHARGEMENT || s == LocalModelManager.State.CHARGEMENT;
+        installButton.setEnabled(!busy);
+        otherButton.setEnabled(!busy);
+        pauseButton.setVisibility(s == LocalModelManager.State.TELECHARGEMENT ? View.VISIBLE : View.GONE);
+        toggleButton.setVisibility(installed && !busy && s != LocalModelManager.State.NON_PRIS_EN_CHARGE ? View.VISIBLE : View.GONE);
+        toggleButton.setText(s == LocalModelManager.State.PRET ? "Désactiver le modèle (commandes locales seules)" : "Réactiver le modèle installé");
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != IMPORT_REQUEST || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        String name = null;
+        try (android.database.Cursor c = getContentResolver().query(data.getData(),
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) name = c.getString(0);
+        } catch (Exception ignored) { }
+        core.localModel.importFrom(data.getData(), name);
     }
 
     // ------------------------------------------------------------------ sécurité
@@ -178,16 +179,16 @@ public class SettingsActivity extends Activity {
         LinearLayout card = Ui.card(this);
         card.addView(Ui.bold(this, "Sécurité", 18, Ui.TEXT));
         Switch strict = toggle("Confirmation stricte", "Demander mon accord pour tout, sauf la simple lecture",
-                core.modelPrefs.getBoolean("strict", false));
+                core.prefs.getBoolean("strict", false));
         strict.setOnCheckedChangeListener((b, on) -> {
-            core.modelPrefs.edit().putBoolean("strict", on).apply();
+            core.prefs.edit().putBoolean("strict", on).apply();
             core.reloadSettings();
         });
         card.addView(strict, Ui.matchWrap(this, 10));
         Switch chat = toggle("Réponses libres", "Le modèle peut répondre à une question sans faire d'action",
-                core.modelPrefs.getBoolean("conversation", true));
+                core.prefs.getBoolean("conversation", true));
         chat.setOnCheckedChangeListener((b, on) -> {
-            core.modelPrefs.edit().putBoolean("conversation", on).apply();
+            core.prefs.edit().putBoolean("conversation", on).apply();
             core.reloadSettings();
         });
         card.addView(chat, Ui.matchWrap(this, 10));
@@ -205,10 +206,10 @@ public class SettingsActivity extends Activity {
                 14, configured ? Ui.OK : Ui.MUTED);
         st.setPadding(0, dp(6), 0, 0);
         card.addView(st);
-        Switch autoPoll = toggle("Vérification automatique", "Regarde toutes les 30 s si une demande attend (appli ouverte)",
-                core.relayPrefs.getBoolean("auto_poll", true));
-        autoPoll.setOnCheckedChangeListener((b, on) -> core.relayPrefs.edit().putBoolean("auto_poll", on).apply());
-        card.addView(autoPoll, Ui.matchWrap(this, 10));
+        Switch enabled = toggle("Activer le relais", "Désactivé par défaut : aucune connexion tant qu'il est éteint",
+                core.relayEnabled());
+        enabled.setOnCheckedChangeListener((b, on) -> core.relayPrefs.edit().putBoolean("enabled", on).apply());
+        card.addView(enabled, Ui.matchWrap(this, 10));
         Button edit = Ui.button(this, configured ? "Modifier le relais" : "Configurer le relais", false);
         edit.setOnClickListener(v -> {
             LinearLayout f = form();
@@ -233,7 +234,7 @@ public class SettingsActivity extends Activity {
                     }).show();
         });
         card.addView(edit, Ui.matchWrap(this, 10));
-        card.addView(note("Toute demande venant du relais est affichée et attend ton accord."));
+        card.addView(note("Le relais est un serveur externe : il reste éteint sauf si tu l'actives. Une fois activé, il est consulté toutes les 30 s quand A21 est ouvert, et toute demande attend ton accord."));
         return card;
     }
 

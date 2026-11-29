@@ -13,11 +13,35 @@ android {
         // Android 12 target: keep installation/runtime behavior conservative
         // while retaining a modern compile SDK.
         targetSdk 32
-        versionCode 6
-        versionName '0.6.0'
+        versionCode 7
+        versionName '0.7.0'
 
         ndk {
             abiFilters "arm64-v8a", "armeabi-v7a"
+        }
+
+        // Qwen embarqué : llama.cpp compilé pour les processeurs 64 bits (arm64).
+        // Sur un ancien téléphone 32 bits, A21 reste utilisable avec les commandes locales.
+        externalNativeBuild {
+            cmake {
+                abiFilters "arm64-v8a"
+                arguments "-DCMAKE_BUILD_TYPE=Release"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.31.6"
+        }
+    }
+
+    // Les variantes processeur de ggml sont cherchées dans le dossier des bibliothèques :
+    // elles doivent donc être extraites de l'APK à l'installation.
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
         }
     }
 

@@ -1,4 +1,4 @@
-A21 ASSISTANT — prototype local 0.6.0
+A21 ASSISTANT — prototype local 0.7.0
 ======================================
 
 OBJECTIF
@@ -6,14 +6,18 @@ A21 est un assistant Android local, conçu pour fonctionner sans abonnement API
 supplémentaire. La mémoire est fournie par le projet memoryaicm intégré à
 l'application et stockée dans l'espace privé de l'application sur le téléphone.
 
+NOUVEAU EN 0.7.0 : QWEN DANS LE TÉLÉPHONE, SANS SERVEUR
+- Le modèle Qwen tourne dans le téléphone (llama.cpp intégré). Aucun serveur,
+  aucune donnée envoyée. Installation en un geste (taille choisie selon la
+  mémoire du téléphone), ou import d'un fichier GGUF sans Internet.
+- La réponse du modèle est contrainte par une grammaire : il ne peut produire
+  qu'une demande valide du catalogue.
+- Le relais ChatGPT est désactivé par défaut.
+- La recherche d'un serveur sur le Wi-Fi (version 0.6.0) est retirée.
+
 NOUVEAU EN 0.6.0 : NOUVELLE INTERFACE ET RÉGLAGES AUTOMATIQUES
 - Écran en conversation : bulles, gros bouton micro, suggestions en un geste,
   confirmations sous forme de cartes (Confirmer / Annuler, ou « oui »/« non »).
-- Réglage automatique du modèle IA : au lancement, A21 cherche sur le Wi-Fi
-  un serveur Ollama, LM Studio ou llama.cpp, choisit le meilleur modèle
-  (Qwen en priorité), vérifie qu'il comprend, puis l'active. Si l'adresse du PC
-  change, il le retrouve tout seul. Aucun balayage sur les données mobiles.
-- Le relais ChatGPT est vérifié automatiquement toutes les 30 s (appli ouverte).
 - Écran Réglages : intelligence, sécurité, relais, mémoire, journal.
 
 NOUVEAU EN 0.5.0 : MOTEUR D'ASSISTANCE INDÉPENDANT DU MODÈLE

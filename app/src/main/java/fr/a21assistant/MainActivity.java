@@ -62,7 +62,6 @@ public class MainActivity extends Activity {
     private String pendingCardId;
     private final Map<String, RelayTicket> relayTickets = Collections.synchronizedMap(new HashMap<>());
     private boolean visible;
-    private boolean autoTriedThisLaunch;
 
     private static final class RelayTicket {
         final A21RelayClient client;
@@ -103,42 +102,80 @@ public class MainActivity extends Activity {
         visible = true;
         core.reloadSettings();
         refreshBrain();
-        autoConfigureIfNeeded();
+        core.localModel.setListener(this::onModelChange);
+        offerModelIfNeeded();
         main.removeCallbacks(relayLoop);
         main.post(relayLoop);
     }
 
     @Override protected void onPause() {
         visible = false;
+        core.localModel.setListener(null);
         main.removeCallbacks(relayLoop);
         super.onPause();
     }
 
-    // ------------------------------------------------------------------ réglages automatiques
+    // ------------------------------------------------------------------ modèle embarqué (automatique)
 
-    private void autoConfigureIfNeeded() {
-        if (!core.autoMode() || autoTriedThisLaunch || AutoConfig.isRunning()) return;
-        autoTriedThisLaunch = true;
-        if (!core.modelEnabled()) {
-            startAutoConfig(false);
-            return;
+    private LocalModelManager.State announced;
+    private boolean offeredThisLaunch;
+
+    private void onModelChange(LocalModelManager.State s, String msg, int pct) {
+        refreshBrain();
+        switch (s) {
+            case TELECHARGEMENT:
+            case CHARGEMENT:
+                showBanner(msg);
+                break;
+            case PRET:
+            case ERREUR:
+            case NON_PRIS_EN_CHARGE:
+                hideBanner();
+                if (announced != s) addSystem(msg);
+                break;
+            default:
+                hideBanner();
+                if (announced == LocalModelManager.State.TELECHARGEMENT) addSystem(msg);
         }
-        // Un modèle est réglé : on vérifie qu'il répond encore (l'adresse du PC peut changer).
-        core.worker.execute(() -> {
-            if (!AutoConfig.currentServerAnswers(core)) main.post(() -> startAutoConfig(true));
-        });
+        announced = s;
     }
 
-    private void startAutoConfig(boolean wasConfigured) {
-        showBanner(wasConfigured ? "Le modèle IA ne répond plus, je le cherche à nouveau…" : "Réglage automatique : recherche du modèle IA…");
-        AutoConfig.run(this, core, new AutoConfig.Listener() {
-            @Override public void onProgress(String m) { showBanner(m); }
-            @Override public void onDone(boolean ok, String m) {
-                hideBanner();
-                refreshBrain();
-                addSystem(m);
-            }
+    /** Premier lancement : proposer d'installer Qwen dans le téléphone, taille choisie selon la mémoire. */
+    private void offerModelIfNeeded() {
+        LocalModelManager lm = core.localModel;
+        if (offeredThisLaunch || lm.installedFile() != null || lm.state() != LocalModelManager.State.ABSENT
+                || core.prefs.getBoolean("offer_dismissed", false)) return;
+        offeredThisLaunch = true;
+        LocalModelManager.Entry e = lm.recommended();
+        LinearLayout card = Ui.card(this);
+        card.setBackground(Ui.outlined(this, Ui.SURFACE, Ui.ACCENT_DARK, 18));
+        card.addView(Ui.bold(this, "Comprendre les demandes libres, sans Internet", 17, Ui.TEXT));
+        TextView body = Ui.text(this, "Je peux installer " + e.label + " directement dans le téléphone ("
+                + e.size + ", choisi selon sa mémoire). Téléchargement unique, ensuite tout reste hors ligne : "
+                + "aucun serveur, rien ne sort du téléphone."
+                + (lm.onMeteredNetwork() ? "\n\n⚠ Tu es sur les données mobiles : mieux vaut attendre le Wi-Fi." : ""), 14, Ui.MUTED);
+        body.setPadding(0, dp(6), 0, 0);
+        card.addView(body);
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(12), 0, 0);
+        Button later = Ui.button(this, "Plus tard", false);
+        Button install = Ui.button(this, "Installer", true);
+        row.addView(later, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        ip.leftMargin = dp(10);
+        row.addView(install, ip);
+        card.addView(row);
+        later.setOnClickListener(v -> {
+            core.prefs.edit().putBoolean("offer_dismissed", true).apply();
+            messages.removeView(card);
+            addSystem("D'accord. Tu pourras l'installer plus tard dans Réglages › Intelligence.");
         });
+        install.setOnClickListener(v -> {
+            messages.removeView(card);
+            core.localModel.download(e);
+        });
+        messages.addView(card, Ui.matchWrap(this, 12));
+        scrollToEnd();
     }
 
     // ------------------------------------------------------------------ moteur
@@ -321,8 +358,8 @@ public class MainActivity extends Activity {
     }
 
     private void refreshBrain() {
-        boolean model = core.modelEnabled();
-        brain.setText(core.brainLabel() + (core.modelPrefs.getBoolean("strict", false) ? " · stricte" : ""));
+        boolean model = core.modelActive();
+        brain.setText(core.brainLabel() + (core.prefs.getBoolean("strict", false) ? " · stricte" : ""));
         android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
         dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         dot.setColor(model ? Ui.OK : Ui.WARN);
@@ -465,12 +502,12 @@ public class MainActivity extends Activity {
     private final Runnable relayLoop = new Runnable() {
         @Override public void run() {
             if (!visible) return;
-            if (core.relayPrefs.getBoolean("auto_poll", true) && pendingCardId == null) pollRelay(false);
+            if (core.relayEnabled() && pendingCardId == null) pollRelay(false);
             main.postDelayed(this, RELAY_POLL_MS);
         }
     };
 
-    /** Interroge le relais. Silencieux s'il n'est pas configuré ou s'il n'y a rien. */
+    /** Interroge le relais (seulement s'il est activé dans les Réglages). Silencieux s'il n'y a rien. */
     void pollRelay(boolean verbose) {
         String endpoint = core.relayPrefs.getString("url", "");
         String secret = core.relayPrefs.getString("device_token", "");

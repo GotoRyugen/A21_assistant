@@ -53,8 +53,26 @@ public final class ModelInterpreter implements IntentInterpreter {
 
     @Override public Understanding interpret(String utterance, ActionRegistry catalogue) throws Exception {
         String u = utterance.length() > MAX_UTTERANCE ? utterance.substring(0, MAX_UTTERANCE) : utterance;
-        String raw = model.complete(systemPrompt(catalogue), "Demande : " + u, true);
+        String raw;
+        if (model instanceof ConstrainedLanguageModel) {
+            // Modèle embarqué : la grammaire garantit une réponse conforme au catalogue.
+            raw = ((ConstrainedLanguageModel) model).complete(systemPrompt(catalogue), "Demande : " + u, grammar(catalogue));
+        } else {
+            raw = model.complete(systemPrompt(catalogue), "Demande : " + u, true);
+        }
         return parse(raw, catalogue);
+    }
+
+    private String cachedGrammar;
+    private int cachedGrammarSize = -1;
+
+    private synchronized String grammar(ActionRegistry catalogue) {
+        int size = catalogue.all().size();
+        if (cachedGrammar == null || size != cachedGrammarSize) {
+            cachedGrammar = JsonGrammar.forCatalogue(catalogue, allowConversation);
+            cachedGrammarSize = size;
+        }
+        return cachedGrammar;
     }
 
     /** Analyse stricte de la sortie du modèle. Public pour les tests. */

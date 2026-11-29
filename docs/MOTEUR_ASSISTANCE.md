@@ -52,25 +52,42 @@ Garde-fous vis-à-vis du modèle (testés dans `AssistantEngineTest`) :
 - les champs qu'il ajouterait (`requires_confirmation`, `risk`…) sont ignorés ;
 - s'il est injoignable, les règles continuent de fonctionner.
 
-## Réglage automatique du modèle
+## Qwen dans le téléphone (aucun serveur)
 
-Par défaut (Réglages › Intelligence › Réglage automatique), au lancement A21 :
-1. vérifie que le téléphone est sur un Wi-Fi (jamais de recherche sur les données mobiles) ;
-2. interroge les adresses de son réseau local /24 sur les ports 11434 (Ollama), 1234 (LM Studio), 8080 (llama.cpp),
-   en commençant par le dernier PC connu ;
-3. lit la liste des modèles (`/v1/models`, sinon `/api/tags`) ;
-4. classe les modèles (`ModelDiscovery.score`) : Qwen d'abord, version instruct, taille 3 à 9 B ;
-   les modèles d'embedding, de vision ou trop petits sont écartés ;
-5. **teste** les meilleurs : la phrase « montre-moi les réglages bluetooth » doit donner `OUVRIR_REGLAGE{reglage=bluetooth}`,
-   avec sortie JSON forcée puis sans ;
-6. active le premier qui réussit. S'il ne répond plus plus tard (adresse du PC changée), la recherche est relancée.
+Le modèle tourne **dans le téléphone** avec llama.cpp (version figée `b12200`, commit `c19043f`),
+compilé en bibliothèque native (`app/src/main/cpp`). Aucun serveur, aucune donnée envoyée.
 
-Tests : `ModelDiscoveryTest`.
+- **Installation** : au premier lancement, une carte propose d'installer Qwen. La taille est choisie
+  automatiquement selon la mémoire du téléphone : Qwen 2.5 0,5 B (≈ 0,4 Go), ou 1,5 B (≈ 1,1 Go) à partir de
+  6 Go de mémoire. Le téléchargement se fait une seule fois, depuis la page officielle de Qwen, et reprend là
+  où il s'est arrêté. On peut aussi **importer un fichier GGUF** déjà présent sur le téléphone, sans Internet.
+- **Réglages automatiques** : nombre de cœurs, taille du contexte (2048) et variante processeur
+  (ggml choisit au lancement la meilleure variante supportée : pas de plantage sur un ancien processeur).
+- **Sortie contrainte** : `JsonGrammar` génère depuis le catalogue une grammaire GBNF ; le modèle ne peut
+  produire qu'un JSON valide (actions existantes, paramètres déclarés, valeurs de la liste fermée).
+  Essentiel pour un petit modèle.
+- **Rapidité** : les instructions et le catalogue sont calculés une fois au chargement ; ensuite seule la
+  phrase de l'utilisateur est traitée (réutilisation du cache du préfixe).
+- **Téléphone 32 bits** : le modèle n'est pas disponible, A21 reste utilisable avec les commandes locales.
+
+Tests : `JsonGrammarTest` ; `LocalLlamaModelNativeTest` exécute la vraie bibliothèque compilée pour PC
+avec un modèle GGUF minuscule (même à poids aléatoires, la sortie doit rester un JSON valide du catalogue) :
+
+```bash
+A21_NATIVE_DIR=… A21_TEST_GGUF=…/modele.gguf java -Djava.library.path=… …
+```
+
+Le relais ChatGPT (serveur externe) est **désactivé par défaut** : aucune connexion tant qu'il n'est pas
+activé dans les Réglages.
 
 ## Changer de modèle
 
-Dans l'application : **Configurer le modèle IA**.
-Tout serveur au format OpenAI `chat/completions` convient :
+Dans l'application, le modèle embarqué se change dans Réglages › Intelligence (autre taille, ou
+n'importe quel fichier GGUF au format de conversation ChatML : Qwen 2.5, Qwen 3…).
+
+Côté code, l'interface `LanguageModel` reste le point de branchement unique. `OpenAiCompatibleModel` (client
+d'un serveur au format OpenAI `chat/completions`) n'est plus utilisé par l'application ; il sert au banc
+d'essai sur PC pour comparer des modèles :
 
 | Serveur | Adresse | Modèle (exemple) |
 |---|---|---|
@@ -79,12 +96,7 @@ Tout serveur au format OpenAI `chat/completions` convient :
 | llama.cpp `llama-server` | `http://192.168.1.20:8080/v1` | indifférent |
 | Service distant | `https://…/v1` | modèle plus puissant |
 
-HTTP n'est accepté que vers une adresse locale/privée ; ailleurs, HTTPS obligatoire.
-Pour Ollama, le PC doit écouter sur le réseau (`OLLAMA_HOST=0.0.0.0`) et le pare-feu
-laisser passer le port 11434. Les sorties `<think>…</think>` de Qwen3 sont ignorées.
-
-Côté code, changer de modèle = fournir une autre implémentation de `LanguageModel`
-(par exemple un modèle exécuté sur le téléphone) : rien d'autre ne change.
+Les sorties `<think>…</think>` de Qwen3 sont ignorées.
 
 ## Mesurer la compréhension d'un modèle
 
@@ -120,7 +132,9 @@ Le modèle découvre la nouvelle action automatiquement (le catalogue fait parti
 | `engine/ActionSpec`, `ParamSpec`, `RiskLevel` | déclaration et validation des actions |
 | `engine/ConfirmationPolicy.java` | qui confirme quoi |
 | `engine/IntentInterpreter`, `RuleInterpreter`, `ModelInterpreter`, `CompositeInterpreter` | compréhension |
-| `engine/LanguageModel`, `OpenAiCompatibleModel` | point de branchement du modèle |
+| `engine/LanguageModel`, `LocalLlamaModel`, `JsonGrammar` | modèle embarqué (llama.cpp) et sa grammaire |
+| `cpp/a21_llama.cpp`, `cpp/CMakeLists.txt` | pont JNI vers llama.cpp |
+| `LocalModelManager` | installation, choix automatique, chargement du modèle |
 | `engine/StandardActions.java` | catalogue français + règles |
 | `engine/FrenchParsing`, `Text` | durées, heures, nombres, oui/non |
 | `AndroidDeviceControls`, `PythonMemoryStore` | exécution Android et mémoire memoryaicm |
