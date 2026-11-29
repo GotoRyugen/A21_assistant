@@ -1,10 +1,55 @@
-A21 ASSISTANT — prototype local 0.4.0
+A21 ASSISTANT — prototype local 0.9.0
 ======================================
 
 OBJECTIF
 A21 est un assistant Android local, conçu pour fonctionner sans abonnement API
 supplémentaire. La mémoire est fournie par le projet memoryaicm intégré à
 l'application et stockée dans l'espace privé de l'application sur le téléphone.
+
+NOUVEAU EN 0.9.0 : CARTE SD
+- Les modèles sont enregistrés automatiquement sur la carte SD amovible quand
+  elle est présente (réglable dans Réglages › Intelligence), avec contrôle de
+  la place libre et déplacement d'un modèle déjà installé.
+- L'application elle-même peut être déplacée sur la carte SD :
+  Paramètres Android › Applications › A21 Assistant › Stockage › Modifier.
+- Si la carte SD est retirée, A21 continue avec les commandes locales et
+  retrouve le modèle quand elle est remise.
+
+NOUVEAU EN 0.8.0 : MODÈLES PLUS PERFORMANTS
+- Qwen 3.5 (0,8 B, 2 B, 4 B ; licence Apache 2.0) et Phi-4-mini 3,8 B
+  (Microsoft, licence MIT). Le plus performant que la mémoire du téléphone
+  supporte est conseillé automatiquement.
+- Chaque modèle est utilisé avec son propre format de conversation.
+- Réponses rapides aussi avec l'architecture hybride de Qwen 3.5.
+
+NOUVEAU EN 0.7.0 : QWEN DANS LE TÉLÉPHONE, SANS SERVEUR
+- Le modèle Qwen tourne dans le téléphone (llama.cpp intégré). Aucun serveur,
+  aucune donnée envoyée. Installation en un geste (taille choisie selon la
+  mémoire du téléphone), ou import d'un fichier GGUF sans Internet.
+- La réponse du modèle est contrainte par une grammaire : il ne peut produire
+  qu'une demande valide du catalogue.
+- Le relais ChatGPT est désactivé par défaut.
+- La recherche d'un serveur sur le Wi-Fi (version 0.6.0) est retirée.
+
+NOUVEAU EN 0.6.0 : NOUVELLE INTERFACE ET RÉGLAGES AUTOMATIQUES
+- Écran en conversation : bulles, gros bouton micro, suggestions en un geste,
+  confirmations sous forme de cartes (Confirmer / Annuler, ou « oui »/« non »).
+- Écran Réglages : intelligence, sécurité, relais, mémoire, journal.
+
+NOUVEAU EN 0.5.0 : MOTEUR D'ASSISTANCE INDÉPENDANT DU MODÈLE
+- Toute demande suit le même chemin : comprendre → préparer → confirmer → exécuter.
+- Compréhension par règles françaises, puis, si configuré, par un modèle IA
+  (Qwen via Ollama/LM Studio sur le PC, ou tout autre modèle compatible OpenAI).
+  Changer de modèle ne change ni les actions ni les règles de confirmation.
+- A21 affiche ce qu'il a compris et ce qu'il va faire ; les actions sensibles
+  attendent « oui » (voix ou bouton), et expirent après 60 secondes.
+- Nouvelles actions : minuteur, alarme, préparer un appel (sans le lancer),
+  recherche web, réglages son/affichage/localisation/mode avion.
+- Saisie au clavier, journal local du moteur, mode « confirmation stricte ».
+- Une phrase non reconnue n'est plus mémorisée automatiquement : utiliser
+  « souviens-toi que… ».
+- « Oublie … » demande désormais une confirmation.
+- Détails : docs/MOTEUR_ASSISTANCE.md
 
 CE QUI EST DISPONIBLE DANS CETTE VERSION
 - Interface Android native.
@@ -28,6 +73,11 @@ COMMANDES VOCALES
 - « Ouvre la batterie »
 - « Ouvre les applications »
 - « Ouvre les paramètres »
+- « Mets un minuteur de 10 minutes pour les pâtes »
+- « Réveille-moi à 7h30 »
+- « Compose le 06 12 34 56 78 » (le numéro est affiché, l'appel n'est pas lancé)
+- « Cherche sur internet la météo à Lyon »
+- « Oui » / « Non » pour répondre à une demande de confirmation
 
 CONFIDENTIALITÉ ET LIMITES
 - La mémoire fonctionne localement, dans le stockage privé de l'application.
@@ -40,8 +90,10 @@ CONFIDENTIALITÉ ET LIMITES
   Une application Android ne peut pas recevoir automatiquement les messages
   de cette conversation sans intégration autorisée dédiée.
 - Pas d'API OpenAI ni de clé API dans cette version.
-- Les commandes disponibles sont locales et limitées ; ce n'est pas encore
-  un agent capable de comprendre et d'exécuter librement toutes les demandes.
+- Sans modèle IA configuré, seules les commandes explicites sont comprises.
+  Avec un modèle, les demandes libres sont traduites vers le même catalogue
+  fermé d'actions : le modèle ne peut ni inventer une action ni éviter une
+  confirmation.
 
 PLAN DU FUTUR CONNECTEUR CHATGPT
 - Le plan technique et les exigences de sécurité sont décrits dans

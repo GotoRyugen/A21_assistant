@@ -13,13 +13,51 @@ android {
         // Android 12 target: keep installation/runtime behavior conservative
         // while retaining a modern compile SDK.
         targetSdk 32
-        versionCode 3
-        versionName '0.3.0'
+        versionCode 9
+        versionName '0.9.0'
 
         ndk {
             abiFilters "arm64-v8a", "armeabi-v7a"
         }
+
+        // Qwen embarqué : llama.cpp compilé pour les processeurs 64 bits (arm64).
+        // Sur un ancien téléphone 32 bits, A21 reste utilisable avec les commandes locales.
+        externalNativeBuild {
+            cmake {
+                abiFilters "arm64-v8a"
+                arguments "-DCMAKE_BUILD_TYPE=Release"
+            }
+        }
     }
+
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.31.6"
+        }
+    }
+
+    // Les variantes processeur de ggml sont cherchées dans le dossier des bibliothèques :
+    // elles doivent donc être extraites de l'APK à l'installation.
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+
+    testOptions {
+        unitTests.all {
+            // Affiche le rapport du banc d'essai (ModelBenchmarkTest) quand A21_MODEL_URL est défini.
+            testLogging { events 'failed', 'skipped'; exceptionFormat 'full'; showStandardStreams = true }
+        }
+    }
+}
+
+dependencies {
+    // Le moteur fr.a21assistant.engine est du Java pur : testé sur la JVM sans téléphone.
+    testImplementation 'junit:junit:4.13.2'
+    // Implémentation réelle d'org.json pour la JVM (celle d'android.jar n'est qu'un bouchon en test).
+    testImplementation 'org.json:json:20240303'
 }
 
 chaquopy {
