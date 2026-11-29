@@ -51,7 +51,7 @@ public class SettingsActivity extends Activity {
         page.addView(relaySection(), Ui.matchWrap(this, 14));
         page.addView(otherSection(), Ui.matchWrap(this, 14));
 
-        TextView version = Ui.text(this, "A21 Assistant 0.8.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
+        TextView version = Ui.text(this, "A21 Assistant 0.9.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
         version.setGravity(Gravity.CENTER);
         page.addView(version, Ui.matchWrap(this, 20));
 
@@ -75,6 +75,27 @@ public class SettingsActivity extends Activity {
 
     private static final int IMPORT_REQUEST = 7;
     private final java.util.List<Button> installButtons = new java.util.ArrayList<>();
+    private TextView storageText;
+    private Switch sdSwitch;
+    private Button moveButton;
+
+    /** Où sont rangés les modèles, place libre, et bouton de déplacement si besoin. */
+    private void refreshStorage() {
+        LocalModelManager lm = core.localModel;
+        boolean sd = lm.hasSdCard();
+        sdSwitch.setVisibility(sd ? View.VISIBLE : View.GONE);
+        java.io.File installed = lm.installedFile();
+        storageText.setText("Nouveaux modèles : " + lm.storageLabel(lm.dir())
+                + (installed != null ? "\nModèle installé : " + (lm.isOnSdCard(installed) ? "carte SD" : "mémoire du téléphone")
+                        + String.format(java.util.Locale.FRANCE, " (%.1f Go)", installed.length() / 1e9) : "")
+                + (sd ? "" : "\nAucune carte SD détectée."));
+        boolean misplaced = installed != null && sd && lm.isOnSdCard(installed) != lm.wantsSdCard();
+        moveButton.setVisibility(misplaced ? View.VISIBLE : View.GONE);
+        if (installed != null) {
+            moveButton.setText(lm.isOnSdCard(installed) ? "Déplacer le modèle vers le téléphone"
+                    : "Déplacer le modèle vers la carte SD");
+        }
+    }
     private Button pauseButton;
     private Button toggleButton;
 
@@ -92,6 +113,22 @@ public class SettingsActivity extends Activity {
         LocalModelManager.Entry rec = lm.recommended();
         card.addView(Ui.text(this, String.format(java.util.Locale.FRANCE, "Mémoire du téléphone : %.1f Go.",
                 lm.totalRam() / 1e9), 13, Ui.MUTED));
+        storageText = Ui.text(this, "", 13, Ui.MUTED);
+        storageText.setPadding(0, dp(4), 0, 0);
+        card.addView(storageText);
+        sdSwitch = toggle("Enregistrer les modèles sur la carte SD",
+                "Automatique quand une carte SD est présente : libère la mémoire du téléphone", lm.wantsSdCard());
+        sdSwitch.setOnCheckedChangeListener((b, on) -> {
+            lm.setWantsSdCard(on);
+            refreshStorage();
+        });
+        card.addView(sdSwitch, Ui.matchWrap(this, 6));
+        moveButton = Ui.button(this, "", false);
+        moveButton.setOnClickListener(v -> {
+            java.io.File f = lm.installedFile();
+            if (f != null) lm.moveInstalled(!lm.isOnSdCard(f));
+        });
+        card.addView(moveButton, Ui.matchWrap(this, 6));
         installButtons.clear();
         for (LocalModelManager.Entry e : LocalModelManager.CATALOGUE) {
             boolean fits = lm.fits(e);
@@ -131,11 +168,12 @@ public class SettingsActivity extends Activity {
     private void confirmDownload(LocalModelManager.Entry e) {
         String metered = core.localModel.onMeteredNetwork()
                 ? "\n\n⚠ Tu es sur les données mobiles : le téléchargement peut être décompté de ton forfait." : "";
+        String where = "\n\nEmplacement : " + core.localModel.storageLabel(core.localModel.dir()) + ".";
         new AlertDialog.Builder(this)
                 .setTitle("Installer " + e.label + " ?")
                 .setMessage("Téléchargement unique de " + e.size + " (licence " + e.license + ") depuis huggingface.co. "
                         + "Ensuite, plus aucune connexion n'est nécessaire. Le modèle précédent reste sur le "
-                        + "téléphone tant que tu ne le supprimes pas." + metered)
+                        + "téléphone tant que tu ne le supprimes pas." + where + metered)
                 .setNegativeButton("Annuler", null)
                 .setPositiveButton("Installer", (d, w) -> core.localModel.download(e))
                 .show();
@@ -160,6 +198,7 @@ public class SettingsActivity extends Activity {
                 modelStatus.setTextColor(installed ? Ui.MUTED : Ui.WARN);
         }
         progress.setText(msg);
+        refreshStorage();
         boolean busy = s == LocalModelManager.State.TELECHARGEMENT || s == LocalModelManager.State.CHARGEMENT;
         for (int i = 0; i < installButtons.size(); i++) {
             installButtons.get(i).setEnabled(!busy && lm.fits(LocalModelManager.CATALOGUE[i]));

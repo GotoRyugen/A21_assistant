@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Uri;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -85,17 +86,74 @@ final class LocalModelManager {
     int percent() { return percent; }
     void setListener(Listener l) { listener = l; if (l != null) l.onChange(state, message, percent); }
 
-    File dir() {
+    // ------------------------------------------------------------------ stockage (téléphone ou carte SD)
+
+    File internalDir() {
         File d = new File(app.getFilesDir(), "modeles");
         if (!d.isDirectory()) d.mkdirs();
         return d;
     }
 
+    /**
+     * Dossier de l'application sur la carte SD amovible, ou null s'il n'y en a pas.
+     * Aucune permission nécessaire (dossier privé de l'application, supprimé à la désinstallation).
+     */
+    File sdCardDir() {
+        File[] dirs = app.getExternalFilesDirs(null);
+        for (File d : dirs) {
+            if (d == null) continue;
+            try {
+                if (Environment.isExternalStorageRemovable(d)
+                        && Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(d))) {
+                    File m = new File(d, "modeles");
+                    if (!m.isDirectory()) m.mkdirs();
+                    return m.isDirectory() ? m : null;
+                }
+            } catch (IllegalArgumentException ignored) { }
+        }
+        return null;
+    }
+
+    boolean hasSdCard() { return sdCardDir() != null; }
+
+    /** Réglage automatique : carte SD si elle est présente, sauf choix contraire. */
+    boolean wantsSdCard() { return prefs.getBoolean("store_on_sd", true); }
+
+    void setWantsSdCard(boolean on) { prefs.edit().putBoolean("store_on_sd", on).apply(); }
+
+    /** Dossier où ranger un nouveau modèle. */
+    File dir() {
+        File sd = wantsSdCard() ? sdCardDir() : null;
+        return sd != null ? sd : internalDir();
+    }
+
+    boolean isOnSdCard(File f) {
+        File sd = sdCardDir();
+        return f != null && sd != null && f.getAbsolutePath().startsWith(sd.getAbsolutePath());
+    }
+
+    /** « Carte SD (12,3 Go libres) » ou « Mémoire du téléphone (…) ». */
+    String storageLabel(File d) {
+        String where = isOnSdCard(new File(d, "x")) ? "Carte SD" : "Mémoire du téléphone";
+        return String.format(java.util.Locale.FRANCE, "%s (%.1f Go libres)", where, d.getUsableSpace() / 1e9);
+    }
+
     /** Fichier du modèle choisi, s'il est présent. */
     File installedFile() {
-        String name = prefs.getString("local_file", "");
-        File f = name.isEmpty() ? null : new File(dir(), name);
+        String path = prefs.getString("local_path", "");
+        if (!path.isEmpty()) {
+            File f = new File(path);
+            return f.isFile() ? f : null;
+        }
+        String name = prefs.getString("local_file", "");  // anciennes versions : stockage interne
+        File f = name.isEmpty() ? null : new File(internalDir(), name);
         return f != null && f.isFile() ? f : null;
+    }
+
+    /** Le modèle a été installé sur une carte SD qui n'est plus accessible. */
+    boolean installedOnMissingCard() {
+        String path = prefs.getString("local_path", "");
+        return !path.isEmpty() && !new File(path).isFile() && !path.startsWith(app.getFilesDir().getAbsolutePath());
     }
 
     String installedLabel() {
@@ -134,7 +192,9 @@ final class LocalModelManager {
     void loadInstalled() {
         File f = installedFile();
         if (f == null) {
-            set(State.ABSENT, "Aucun modèle installé.", -1);
+            set(State.ABSENT, installedOnMissingCard()
+                    ? "Le modèle est sur la carte SD, qui n'est pas accessible. Remets-la pour le retrouver."
+                    : "Aucun modèle installé.", -1);
             return;
         }
         if (state == State.CHARGEMENT || state == State.PRET || state == State.TELECHARGEMENT) return;
@@ -182,6 +242,11 @@ final class LocalModelManager {
                 if (code == 200) have = 0;
                 else if (code != 206) throw new IllegalStateException("le serveur a répondu " + code);
                 long total = have + c.getContentLengthLong();
+                long need = total - have + 50_000_000L;
+                if (c.getContentLengthLong() > 0 && part.getParentFile().getUsableSpace() < need) {
+                    throw new IllegalStateException("pas assez de place : il faut " + (need / 1_000_000)
+                            + " Mo libres sur " + storageLabel(part.getParentFile()));
+                }
                 try (InputStream in = c.getInputStream(); RandomAccessFile out = new RandomAccessFile(part, "rw")) {
                     out.setLength(have);
                     out.seek(have);
@@ -248,7 +313,8 @@ final class LocalModelManager {
     }
 
     private void install(File f, String label) {
-        prefs.edit().putString("local_file", f.getName()).putString("local_label", label).apply();
+        prefs.edit().putString("local_path", f.getAbsolutePath()).putString("local_file", f.getName())
+                .putString("local_label", label).apply();
         state = State.ABSENT;
         loadInstalled();
     }
@@ -261,6 +327,47 @@ final class LocalModelManager {
             model = null;
         }
         set(installedFile() == null ? State.ABSENT : State.ERREUR, "Modèle désactivé : commandes locales seulement.", -1);
+    }
+
+    /** Déplace le modèle installé vers la carte SD (true) ou la mémoire du téléphone (false). */
+    void moveInstalled(boolean toSd) {
+        File from = installedFile();
+        File destDir = toSd ? sdCardDir() : internalDir();
+        if (from == null || destDir == null || isOnSdCard(from) == toSd) return;
+        if (state == State.TELECHARGEMENT || state == State.CHARGEMENT) return;
+        unload();
+        set(State.CHARGEMENT, "Déplacement du modèle vers " + (toSd ? "la carte SD" : "le téléphone") + "…", -1);
+        new Thread(() -> {
+            File to = new File(destDir, from.getName());
+            try {
+                if (destDir.getUsableSpace() < from.length() + 50_000_000L) {
+                    throw new IllegalStateException("pas assez de place sur " + storageLabel(destDir));
+                }
+                try (InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(to)) {
+                    byte[] buf = new byte[1024 * 1024];
+                    long done = 0;
+                    int n, lastPct = -1;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        done += n;
+                        int pct = (int) (done * 100 / Math.max(1, from.length()));
+                        if (pct != lastPct) {
+                            lastPct = pct;
+                            set(State.CHARGEMENT, "Déplacement du modèle : " + pct + " %", pct);
+                        }
+                    }
+                }
+                if (to.length() != from.length() || !isGguf(to)) throw new IllegalStateException("copie incomplète");
+                prefs.edit().putString("local_path", to.getAbsolutePath()).apply();
+                from.delete();
+                state = State.ABSENT;
+                loadInstalled();
+            } catch (Exception e) {
+                to.delete();
+                state = State.ABSENT;
+                set(State.ERREUR, "Déplacement impossible : " + e.getMessage() + ". Le modèle reste à son ancienne place.", -1);
+            }
+        }, "a21-deplacement").start();
     }
 
     static boolean isGguf(File f) {

@@ -69,6 +69,10 @@ compilé en bibliothèque native (`app/src/main/cpp`). Aucun serveur, aucune don
   Téléchargement unique (fichiers GGUF publiés par Unsloth sur huggingface.co), avec reprise ; ou **import
   d'un fichier GGUF** déjà présent sur le téléphone, sans Internet. Qwen 3.8 n'existe qu'en très grandes
   tailles (27 B et plus) : impossible à faire tourner dans un téléphone.
+- **Carte SD** : les modèles vont par défaut sur la carte SD amovible si elle est présente
+  (`getExternalFilesDirs`, dossier privé de l'application, aucune permission), sinon dans la mémoire du
+  téléphone. Place libre vérifiée avant téléchargement ; un modèle installé peut être déplacé. L'APK déclare
+  `installLocation="auto"` : l'application peut aussi être déplacée sur la carte depuis les paramètres Android.
 - **Format de conversation** : lu dans le fichier du modèle (`llama_chat_apply_template`) ; ChatML pour Qwen,
   format Phi-4 pour Phi-4-mini. N'importe quel modèle GGUF au format reconnu par llama.cpp fonctionne.
 - **Réglages automatiques** : nombre de cœurs, taille du contexte (2048) et variante processeur

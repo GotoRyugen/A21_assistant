@@ -1,10 +1,19 @@
-A21 ASSISTANT — prototype local 0.8.0
+A21 ASSISTANT — prototype local 0.9.0
 ======================================
 
 OBJECTIF
 A21 est un assistant Android local, conçu pour fonctionner sans abonnement API
 supplémentaire. La mémoire est fournie par le projet memoryaicm intégré à
 l'application et stockée dans l'espace privé de l'application sur le téléphone.
+
+NOUVEAU EN 0.9.0 : CARTE SD
+- Les modèles sont enregistrés automatiquement sur la carte SD amovible quand
+  elle est présente (réglable dans Réglages › Intelligence), avec contrôle de
+  la place libre et déplacement d'un modèle déjà installé.
+- L'application elle-même peut être déplacée sur la carte SD :
+  Paramètres Android › Applications › A21 Assistant › Stockage › Modifier.
+- Si la carte SD est retirée, A21 continue avec les commandes locales et
+  retrouve le modèle quand elle est remise.
 
 NOUVEAU EN 0.8.0 : MODÈLES PLUS PERFORMANTS
 - Qwen 3.5 (0,8 B, 2 B, 4 B ; licence Apache 2.0) et Phi-4-mini 3,8 B

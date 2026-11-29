@@ -1,4 +1,7 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- installLocation="auto" : l'application peut être déplacée sur la carte SD
+     (Paramètres Android › Applications › A21 Assistant › Stockage › Modifier). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:installLocation="auto">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Permission « normale » requise pour créer une alarme/minuteur via l'application Horloge. -->
