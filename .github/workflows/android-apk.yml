@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
-          yes | "$SDKMANAGER" --install "cmake;3.31.6" > /dev/null
+          { yes || true; } | "$SDKMANAGER" --install "cmake;3.31.6" > /dev/null
           ls "$ANDROID_HOME/cmake"
 
       - name: Run assistance engine unit tests
