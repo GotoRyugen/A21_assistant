@@ -52,6 +52,21 @@ Garde-fous vis-à-vis du modèle (testés dans `AssistantEngineTest`) :
 - les champs qu'il ajouterait (`requires_confirmation`, `risk`…) sont ignorés ;
 - s'il est injoignable, les règles continuent de fonctionner.
 
+## Réglage automatique du modèle
+
+Par défaut (Réglages › Intelligence › Réglage automatique), au lancement A21 :
+1. vérifie que le téléphone est sur un Wi-Fi (jamais de recherche sur les données mobiles) ;
+2. interroge les adresses de son réseau local /24 sur les ports 11434 (Ollama), 1234 (LM Studio), 8080 (llama.cpp),
+   en commençant par le dernier PC connu ;
+3. lit la liste des modèles (`/v1/models`, sinon `/api/tags`) ;
+4. classe les modèles (`ModelDiscovery.score`) : Qwen d'abord, version instruct, taille 3 à 9 B ;
+   les modèles d'embedding, de vision ou trop petits sont écartés ;
+5. **teste** les meilleurs : la phrase « montre-moi les réglages bluetooth » doit donner `OUVRIR_REGLAGE{reglage=bluetooth}`,
+   avec sortie JSON forcée puis sans ;
+6. active le premier qui réussit. S'il ne répond plus plus tard (adresse du PC changée), la recherche est relancée.
+
+Tests : `ModelDiscoveryTest`.
+
 ## Changer de modèle
 
 Dans l'application : **Configurer le modèle IA**.

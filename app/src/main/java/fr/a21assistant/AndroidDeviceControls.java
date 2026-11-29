@@ -1,8 +1,8 @@
 package fr.a21assistant;
 
-import android.app.Activity;
 import android.app.SearchManager;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Handler;
@@ -21,11 +21,11 @@ import fr.a21assistant.engine.DeviceControls;
  * l'utilisateur voit l'écran ouvert et garde la main (aucun clic automatique).
  */
 final class AndroidDeviceControls implements DeviceControls {
-    private final Activity activity;
+    private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    AndroidDeviceControls(Activity activity) {
-        this.activity = activity;
+    AndroidDeviceControls(Context context) {
+        this.context = context.getApplicationContext();
     }
 
     @Override public void openSetting(String key) throws Exception {
@@ -83,7 +83,7 @@ final class AndroidDeviceControls implements DeviceControls {
         CountDownLatch done = new CountDownLatch(1);
         main.post(() -> {
             try {
-                activity.startActivity(intent);
+                context.startActivity(intent);
             } catch (Exception e) {
                 error.set(e);
             } finally {

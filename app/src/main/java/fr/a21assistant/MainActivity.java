@@ -1,26 +1,23 @@
 package fr.a21assistant;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
-import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-
-import com.chaquo.python.PyObject;
-import com.chaquo.python.Python;
-import com.chaquo.python.android.AndroidPlatform;
 
 import org.json.JSONObject;
 
@@ -30,457 +27,466 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
-import fr.a21assistant.engine.ActionRegistry;
 import fr.a21assistant.engine.ActionRequest;
 import fr.a21assistant.engine.ActionSpec;
-import fr.a21assistant.engine.AssistantEngine;
-import fr.a21assistant.engine.CompositeInterpreter;
-import fr.a21assistant.engine.ConfirmationPolicy;
-import fr.a21assistant.engine.EngineJournal;
 import fr.a21assistant.engine.EngineResponse;
-import fr.a21assistant.engine.IntentInterpreter;
-import fr.a21assistant.engine.MemoryStore;
-import fr.a21assistant.engine.ModelInterpreter;
-import fr.a21assistant.engine.OpenAiCompatibleModel;
 import fr.a21assistant.engine.Origin;
 import fr.a21assistant.engine.PreparedAction;
-import fr.a21assistant.engine.RuleInterpreter;
+import fr.a21assistant.engine.RiskLevel;
 import fr.a21assistant.engine.StandardActions;
 
 /**
- * Interface d'A21. Toute demande (voix, texte, relais) passe par le même
- * {@link AssistantEngine} : comprendre → préparer → confirmer → exécuter.
+ * Écran de conversation. Toute demande passe par le moteur partagé ({@link A21Core}) :
+ * comprendre → préparer → confirmer → exécuter. Les confirmations s'affichent
+ * comme des cartes dans la conversation.
  */
 public class MainActivity extends Activity {
     private static final int SPEECH_REQUEST = 100;
     private static final String UTTERANCE_CONFIRM = "a21-confirm";
-    private static final String DEFAULT_MODEL = "qwen2.5:3b-instruct";
+    private static final long RELAY_POLL_MS = 30_000L;
 
-    private TextView status;
-    private TextView understanding;
-    private TextView memoryStatus;
-    private TextView engineLabel;
+    private A21Core core;
     private TextToSpeech tts;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private volatile PyObject memoryBridge;
-    private volatile MemoryStore memoryStore;
-    private SharedPreferences relayPrefs;
-    private SharedPreferences modelPrefs;
+    private final Handler main = new Handler(Looper.getMainLooper());
 
-    private AssistantEngine engine;
-    private RuleInterpreter rules;
-    private AlertDialog confirmDialog;
-    private String confirmDialogId;
-    /** Actions issues du relais en attente de confirmation : id préparé → commande du relais. */
+    private LinearLayout messages;
+    private ScrollView scroll;
+    private TextView brain;
+    private View brainDot;
+    private TextView banner;
+    private EditText input;
+
+    /** Cartes de confirmation affichées : id de l'action préparée → carte. */
+    private final Map<String, ActionCard> cards = new HashMap<>();
+    private String pendingCardId;
     private final Map<String, RelayTicket> relayTickets = Collections.synchronizedMap(new HashMap<>());
+    private boolean visible;
+    private boolean autoTriedThisLaunch;
 
     private static final class RelayTicket {
         final A21RelayClient client;
         final String commandId;
-        RelayTicket(A21RelayClient client, String commandId) {
-            this.client = client;
-            this.commandId = commandId;
-        }
+        RelayTicket(A21RelayClient client, String commandId) { this.client = client; this.commandId = commandId; }
+    }
+
+    private static final class ActionCard {
+        LinearLayout root;
+        LinearLayout buttons;
+        TextView state;
     }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        relayPrefs = getSharedPreferences("a21_relay", MODE_PRIVATE);
-        modelPrefs = getSharedPreferences("a21_model", MODE_PRIVATE);
-        tts = new TextToSpeech(this, result -> {
-            if (result == TextToSpeech.SUCCESS) tts.setLanguage(Locale.FRANCE);
-        });
+        core = A21Core.get(this);
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().setNavigationBarColor(Ui.BG);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+
+        tts = new TextToSpeech(this, r -> { if (r == TextToSpeech.SUCCESS) tts.setLanguage(Locale.FRANCE); });
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) { }
             @Override public void onError(String id) { }
             @Override public void onDone(String id) {
-                // Après « Tu confirmes ? », on réouvre le micro pour que l'utilisateur réponde oui/non.
-                if (UTTERANCE_CONFIRM.equals(id)) runOnUiThread(() -> {
-                    if (confirmDialog != null && confirmDialog.isShowing()) startVoiceInput();
-                });
+                // Après « Tu confirmes ? », le micro se rouvre pour répondre oui ou non.
+                if (UTTERANCE_CONFIRM.equals(id)) main.post(() -> { if (pendingCardId != null && visible) startVoiceInput(); });
             }
         });
 
-        buildEngine();
         setContentView(buildLayout());
-        worker.execute(this::initializeMemory);
+        addAssistant("Bonjour ! Parle-moi ou écris ta demande. Je te montre toujours ce que j'ai compris, "
+                + "et je demande ton accord avant toute action sensible.");
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        visible = true;
+        core.reloadSettings();
+        refreshBrain();
+        autoConfigureIfNeeded();
+        main.removeCallbacks(relayLoop);
+        main.post(relayLoop);
+    }
+
+    @Override protected void onPause() {
+        visible = false;
+        main.removeCallbacks(relayLoop);
+        super.onPause();
+    }
+
+    // ------------------------------------------------------------------ réglages automatiques
+
+    private void autoConfigureIfNeeded() {
+        if (!core.autoMode() || autoTriedThisLaunch || AutoConfig.isRunning()) return;
+        autoTriedThisLaunch = true;
+        if (!core.modelEnabled()) {
+            startAutoConfig(false);
+            return;
+        }
+        // Un modèle est réglé : on vérifie qu'il répond encore (l'adresse du PC peut changer).
+        core.worker.execute(() -> {
+            if (!AutoConfig.currentServerAnswers(core)) main.post(() -> startAutoConfig(true));
+        });
+    }
+
+    private void startAutoConfig(boolean wasConfigured) {
+        showBanner(wasConfigured ? "Le modèle IA ne répond plus, je le cherche à nouveau…" : "Réglage automatique : recherche du modèle IA…");
+        AutoConfig.run(this, core, new AutoConfig.Listener() {
+            @Override public void onProgress(String m) { showBanner(m); }
+            @Override public void onDone(boolean ok, String m) {
+                hideBanner();
+                refreshBrain();
+                addSystem(m);
+            }
+        });
     }
 
     // ------------------------------------------------------------------ moteur
 
-    private void buildEngine() {
-        ActionRegistry registry = new ActionRegistry();
-        rules = StandardActions.install(registry, new AndroidDeviceControls(this),
-                () -> {
-                    MemoryStore m = memoryStore;
-                    if (m == null) throw new IllegalStateException("la mémoire démarre encore, réessaie dans un instant");
-                    return m;
-                },
-                this::statusText);
-        engine = new AssistantEngine(registry, buildInterpreter(), policy(), System::currentTimeMillis,
-                new EngineJournal(300));
-    }
-
-    private IntentInterpreter buildInterpreter() {
-        if (!modelPrefs.getBoolean("enabled", false)) return rules;
-        try {
-            OpenAiCompatibleModel model = new OpenAiCompatibleModel(
-                    modelPrefs.getString("url", ""),
-                    modelPrefs.getString("model", DEFAULT_MODEL),
-                    modelPrefs.getString("key", ""),
-                    60_000,
-                    modelPrefs.getBoolean("json_mode", true));
-            return new CompositeInterpreter(rules,
-                    new ModelInterpreter(model, modelPrefs.getBoolean("conversation", true)));
-        } catch (IllegalArgumentException e) {
-            return rules;
-        }
-    }
-
-    private ConfirmationPolicy policy() {
-        return modelPrefs.getBoolean("strict", false) ? ConfirmationPolicy.strict() : ConfirmationPolicy.standard();
-    }
-
-    private String statusText() {
-        return "A21 est prêt.\nCompréhension : " + engine.interpreter().name()
-                + "\nConfirmation : " + (modelPrefs.getBoolean("strict", false) ? "stricte" : "standard")
-                + "\nMémoire : " + (memoryStore != null ? "active" : "pas encore prête")
-                + "\nActions disponibles : " + engine.registry().all().size() + ".";
-    }
-
-    /** Envoie une phrase au moteur (thread de travail), puis affiche la réponse. */
-    private void submitUtterance(String text, Origin origin) {
-        status.setText("« " + text + " »\nAnalyse…");
-        worker.execute(() -> {
-            EngineResponse r = engine.handle(text, origin);
-            runOnUiThread(() -> render(r));
+    private void submit(String text, Origin origin) {
+        addUser(text);
+        TextView thinking = addAssistant("…");
+        core.worker.execute(() -> {
+            EngineResponse r = core.engine.handle(text, origin);
+            main.post(() -> {
+                messages.removeView(thinking);
+                render(r);
+            });
         });
     }
 
     private void render(EngineResponse r) {
         PreparedAction a = r.action;
-        if (a != null) {
-            understanding.setText("Compris : " + a.understoodBy() + "\nPréparé : " + a.summary
-                    + "\nRisque : " + a.spec.risk.name().toLowerCase(Locale.FRANCE)
-                    + (a.confirmationRequired ? " — confirmation demandée" : ""));
-        } else {
-            understanding.setText("");
+        // Toute réponse qui ne concerne pas la carte en attente la clôt (le moteur l'a déjà oubliée).
+        if (pendingCardId != null && (a == null || !a.id.equals(pendingCardId))) {
+            closeCard(pendingCardId, "Remplacée par une nouvelle demande", Ui.MUTED);
         }
-        status.setText(r.display);
-
-        if (confirmDialog != null && confirmDialog.isShowing()
-                && (r.status != EngineResponse.Status.CONFIRMATION_DEMANDEE || a == null || !a.id.equals(confirmDialogId))) {
-            confirmDialogId = null; // fermeture sans annulation : la réponse vient d'ailleurs (voix)
-            confirmDialog.dismiss();
-        }
-
-        if (r.status == EngineResponse.Status.CONFIRMATION_DEMANDEE && a != null) {
-            showConfirmation(a);
-            speak(r.spoken, UTTERANCE_CONFIRM);
-        } else {
-            speak(r.spoken, "a21-response");
+        switch (r.status) {
+            case CONFIRMATION_DEMANDEE:
+                addActionCard(a);
+                speak(r.spoken, UTTERANCE_CONFIRM);
+                break;
+            case EXECUTEE:
+                if (a != null && cards.containsKey(a.id)) closeCard(a.id, "✔ Fait", Ui.OK);
+                addAssistant(r.display);
+                if (a != null && !cards.containsKey(a.id)) addCaption("Compris : " + a.understoodBy());
+                speak(r.spoken, "a21-response");
+                break;
+            case ANNULEE:
+                if (a != null) closeCard(a.id, "✖ Annulée", Ui.MUTED);
+                addAssistant(r.display);
+                speak(r.spoken, "a21-response");
+                break;
+            case REJETEE:
+            case ECHEC:
+                if (a != null) closeCard(a.id, r.status == EngineResponse.Status.ECHEC ? "⚠ Échec" : "⏱ Non exécutée", Ui.DANGER);
+                addAssistant(r.display);
+                speak(r.spoken, "a21-response");
+                break;
+            default:
+                addAssistant(r.display);
+                speak(r.spoken, "a21-response");
         }
         if (a != null) reportToRelayIfNeeded(a.id, r);
-        if (a != null && (a.spec.id.equals(StandardActions.MEMORISER) || a.spec.id.equals(StandardActions.OUBLIER))) {
-            refreshMemoryStatus();
-        }
     }
 
-    private void showConfirmation(PreparedAction a) {
-        String origin = a.origin == Origin.RELAIS_DISTANT ? "Demande reçue par le relais distant.\n\n" : "";
-        confirmDialogId = a.id;
-        confirmDialog = new AlertDialog.Builder(this)
-                .setTitle("Confirmer l'action ?")
-                .setMessage(origin + "J'ai compris : " + a.understoodBy() + "\n\nJe vais " + a.summary
-                        + ".\n\nRien ne sera fait sans ton accord. Tu peux aussi répondre « oui » ou « non » à voix haute.")
-                .setPositiveButton("Confirmer", (d, w) -> {
-                    String id = a.id;
-                    confirmDialogId = null;
-                    worker.execute(() -> {
-                        EngineResponse r = engine.confirm(id);
-                        runOnUiThread(() -> render(r));
-                    });
-                })
-                .setNegativeButton("Annuler", (d, w) -> cancelPending(a.id))
-                .setOnCancelListener(d -> cancelPending(a.id))
-                .show();
-    }
-
-    private void cancelPending(String id) {
-        if (id == null || !id.equals(confirmDialogId)) return;
-        confirmDialogId = null;
-        worker.execute(() -> {
-            EngineResponse r = engine.cancel(id);
-            runOnUiThread(() -> render(r));
+    private void confirm(String id) {
+        core.worker.execute(() -> {
+            EngineResponse r = core.engine.confirm(id);
+            main.post(() -> render(r.action == null ? withId(r, id) : r));
         });
     }
 
-    private void speak(String text, String utteranceId) {
-        if (tts != null && text != null && !text.isEmpty()) {
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
-        }
+    private void cancel(String id) {
+        core.worker.execute(() -> {
+            EngineResponse r = core.engine.cancel(id);
+            main.post(() -> {
+                if (r.action == null) closeCard(id, "✖ Annulée", Ui.MUTED);
+                render(r);
+            });
+        });
+    }
+
+    /** Une confirmation tardive renvoie une réponse sans action : on clôt quand même la bonne carte. */
+    private EngineResponse withId(EngineResponse r, String id) {
+        if (cards.containsKey(id)) closeCard(id, "⏱ Délai dépassé", Ui.DANGER);
+        return r;
+    }
+
+    private void speak(String text, String id) {
+        if (tts != null && text != null && !text.isEmpty()) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
     }
 
     // ------------------------------------------------------------------ interface
 
-    private ScrollView buildLayout() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(36, 60, 36, 36);
-        layout.setGravity(Gravity.CENTER_HORIZONTAL);
-        layout.setBackgroundColor(0xFF101827);
+    private View buildLayout() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BG);
 
-        TextView title = new TextView(this);
-        title.setText("🤖 A21 Assistant");
-        title.setTextSize(28);
-        title.setTextColor(0xFF55D6BE);
-        layout.addView(title);
+        // En-tête
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(20), dp(18), dp(12), dp(10));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(Ui.bold(this, "A21", 26, Ui.TEXT));
+        LinearLayout status = new LinearLayout(this);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        brainDot = new View(this);
+        status.addView(brainDot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+        brain = Ui.text(this, "", 13, Ui.MUTED);
+        brain.setPadding(dp(6), 0, 0, 0);
+        brain.setSingleLine(true);
+        status.addView(brain);
+        titles.addView(status);
+        header.addView(titles, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button settings = Ui.round(this, "⚙", Ui.SURFACE2, Ui.TEXT, 44);
+        settings.setContentDescription("Réglages");
+        settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        header.addView(settings);
+        root.addView(header);
 
-        engineLabel = new TextView(this);
-        engineLabel.setTextSize(14);
-        engineLabel.setTextColor(0xFFFFFFFF);
-        engineLabel.setPadding(0, 18, 0, 24);
-        layout.addView(engineLabel);
-        updateEngineLabel();
+        // Bandeau de progression (réglage automatique)
+        banner = Ui.text(this, "", 13, Ui.ACCENT);
+        banner.setBackground(Ui.outlined(this, 0xFF0F2A2A, Ui.ACCENT_DARK, 12));
+        banner.setPadding(dp(14), dp(10), dp(14), dp(10));
+        banner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams blp = Ui.matchWrap(this, 0);
+        blp.leftMargin = dp(16);
+        blp.rightMargin = dp(16);
+        root.addView(banner, blp);
 
-        Button voice = new Button(this);
-        voice.setText("🎙 Parler à A21");
-        voice.setOnClickListener(v -> startVoiceInput());
-        layout.addView(voice);
+        // Conversation
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        messages = new LinearLayout(this);
+        messages.setOrientation(LinearLayout.VERTICAL);
+        messages.setPadding(dp(16), dp(8), dp(16), dp(12));
+        scroll.addView(messages);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        EditText input = new EditText(this);
-        input.setHint("Écrire une demande…");
-        input.setHintTextColor(0xFF9CA3AF);
-        input.setTextColor(0xFFFFFFFF);
+        // Suggestions
+        HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setPadding(dp(16), dp(4), dp(8), dp(8));
+        String[][] suggestions = {
+                {"Aide", "aide"}, {"Wi-Fi", "ouvre le Wi-Fi"}, {"Minuteur 5 min", "mets un minuteur de 5 minutes"},
+                {"Réveil 7h", "réveille-moi à 7h"}, {"Mes souvenirs", "que sais-tu"}, {"État", "est-ce que tu es prêt"}};
+        for (String[] s : suggestions) chips.addView(Ui.chip(this, s[0], v -> submit(s[1], Origin.TEXTE_LOCAL)));
+        chipsScroll.addView(chips);
+        root.addView(chipsScroll);
+
+        // Barre de saisie
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12), dp(6), dp(12), dp(14));
+        input = new EditText(this);
+        input.setHint("Écris une demande…");
+        input.setHintTextColor(Ui.MUTED);
+        input.setTextColor(Ui.TEXT);
+        input.setTextSize(16);
         input.setSingleLine(true);
         input.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        row.addView(input, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button send = new Button(this);
-        send.setText("Envoyer");
+        input.setBackground(Ui.outlined(this, Ui.SURFACE, Ui.BORDER, 24));
+        input.setPadding(dp(18), dp(12), dp(18), dp(12));
+        bar.addView(input, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button send = Ui.round(this, "➤", Ui.SURFACE2, Ui.ACCENT, 46);
+        send.setContentDescription("Envoyer");
+        LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) send.getLayoutParams();
+        slp.leftMargin = dp(8);
+        bar.addView(send, slp);
+        Button mic = Ui.round(this, "🎙", Ui.ACCENT, Ui.BG, 60);
+        mic.setContentDescription("Parler à A21");
+        LinearLayout.LayoutParams mlp = (LinearLayout.LayoutParams) mic.getLayoutParams();
+        mlp.leftMargin = dp(8);
+        bar.addView(mic, mlp);
+        root.addView(bar);
+
         Runnable sendText = () -> {
             String t = input.getText().toString().trim();
             if (t.isEmpty()) return;
             input.setText("");
-            submitUtterance(t, Origin.TEXTE_LOCAL);
+            submit(t, Origin.TEXTE_LOCAL);
         };
         send.setOnClickListener(v -> sendText.run());
         input.setOnEditorActionListener((v, id, e) -> {
             if (id == EditorInfo.IME_ACTION_SEND) { sendText.run(); return true; }
             return false;
         });
-        row.addView(send);
-        layout.addView(row);
-
-        status = new TextView(this);
-        status.setText("Prêt. Parle ou écris une demande. Dis « aide » pour la liste des actions.");
-        status.setTextColor(0xFF55D6BE);
-        status.setTextSize(16);
-        status.setPadding(0, 28, 0, 0);
-        layout.addView(status);
-
-        understanding = new TextView(this);
-        understanding.setTextColor(0xFFCBD5E1);
-        understanding.setTextSize(13);
-        understanding.setPadding(0, 12, 0, 12);
-        layout.addView(understanding);
-
-        addButton(layout, "Configurer le modèle IA", v -> configureModel());
-        addButton(layout, "Journal du moteur", v -> showJournal());
-        addButton(layout, "Configurer le relais ChatGPT", v -> configureRelay());
-        addButton(layout, "Vérifier les commandes du relais", v -> pollRelay());
-        addButton(layout, "Configurer l'accessibilité",
-                v -> startActivity(new Intent("android.settings.ACCESSIBILITY_SETTINGS")));
-        addButton(layout, "Vérifier la mémoire", v -> refreshMemoryStatus());
-
-        memoryStatus = new TextView(this);
-        memoryStatus.setText("Initialisation de la mémoire locale...");
-        memoryStatus.setTextColor(0xFFFFFFFF);
-        memoryStatus.setTextSize(14);
-        memoryStatus.setPadding(0, 18, 0, 0);
-        layout.addView(memoryStatus);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(0xFF101827);
-        scroll.addView(layout);
-        return scroll;
+        mic.setOnClickListener(v -> startVoiceInput());
+        return root;
     }
 
-    private void addButton(LinearLayout layout, String label, android.view.View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setOnClickListener(l);
-        layout.addView(b);
+    private void refreshBrain() {
+        boolean model = core.modelEnabled();
+        brain.setText(core.brainLabel() + (core.modelPrefs.getBoolean("strict", false) ? " · stricte" : ""));
+        android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
+        dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        dot.setColor(model ? Ui.OK : Ui.WARN);
+        brainDot.setBackground(dot);
     }
 
-    private void updateEngineLabel() {
-        engineLabel.setText("Compréhension : " + engine.interpreter().name()
-                + (modelPrefs.getBoolean("strict", false) ? " · confirmation stricte" : ""));
+    private void showBanner(String text) {
+        banner.setText(text);
+        banner.setVisibility(View.VISIBLE);
     }
 
-    private void showJournal() {
-        List<EngineJournal.Entry> entries = engine.journal().entries();
-        StringBuilder sb = new StringBuilder();
-        for (int i = entries.size() - 1; i >= 0 && i >= entries.size() - 60; i--) {
-            sb.append(entries.get(i)).append('\n');
+    private void hideBanner() { banner.setVisibility(View.GONE); }
+
+    private TextView bubble(String text, boolean user) {
+        TextView t = Ui.text(this, text, 16, user ? Ui.BG : Ui.TEXT);
+        t.setTextIsSelectable(!user);
+        t.setBackground(user ? Ui.rounded(this, Ui.ACCENT, 18) : Ui.rounded(this, Ui.SURFACE, 18));
+        t.setPadding(dp(14), dp(10), dp(14), dp(10));
+        t.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        lp.gravity = user ? Gravity.END : Gravity.START;
+        messages.addView(t, lp);
+        scrollToEnd();
+        return t;
+    }
+
+    private TextView addUser(String text) { return bubble(text, true); }
+
+    private TextView addAssistant(String text) { return bubble(text, false); }
+
+    private void addCaption(String text) {
+        TextView t = Ui.text(this, text, 12, Ui.MUTED);
+        t.setPadding(dp(6), dp(4), 0, 0);
+        messages.addView(t);
+        scrollToEnd();
+    }
+
+    private void addSystem(String text) {
+        TextView t = Ui.text(this, text, 13, Ui.MUTED);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(12), dp(12), dp(12), dp(4));
+        messages.addView(t, Ui.matchWrap(this, 4));
+        scrollToEnd();
+    }
+
+    private void addActionCard(PreparedAction a) {
+        ActionCard card = new ActionCard();
+        card.root = Ui.card(this);
+        card.root.setBackground(Ui.outlined(this, Ui.SURFACE, riskColor(a.spec.risk), 18));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(Ui.bold(this, a.origin == Origin.RELAIS_DISTANT ? "Demande distante" : "À confirmer", 13, Ui.MUTED),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(Ui.badge(this, riskLabel(a.spec.risk), riskColor(a.spec.risk)));
+        card.root.addView(top);
+
+        TextView summary = Ui.bold(this, capitalize(a.summary), 18, Ui.TEXT);
+        summary.setPadding(0, dp(8), 0, dp(4));
+        card.root.addView(summary);
+        card.root.addView(Ui.text(this, "Compris : " + a.understoodBy(), 12, Ui.MUTED));
+
+        card.buttons = new LinearLayout(this);
+        card.buttons.setPadding(0, dp(12), 0, 0);
+        Button no = Ui.button(this, "Annuler", false);
+        Button yes = Ui.button(this, "Confirmer", true);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        card.buttons.addView(no, half);
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        half2.leftMargin = dp(10);
+        card.buttons.addView(yes, half2);
+        card.root.addView(card.buttons);
+
+        card.state = Ui.bold(this, "", 14, Ui.MUTED);
+        card.state.setPadding(0, dp(10), 0, 0);
+        card.state.setVisibility(View.GONE);
+        card.root.addView(card.state);
+        card.root.addView(Ui.text(this, "Tu peux aussi répondre « oui » ou « non » à voix haute.", 12, Ui.MUTED));
+
+        yes.setOnClickListener(v -> { yes.setEnabled(false); no.setEnabled(false); confirm(a.id); });
+        no.setOnClickListener(v -> cancel(a.id));
+
+        messages.addView(card.root, Ui.matchWrap(this, 12));
+        cards.put(a.id, card);
+        pendingCardId = a.id;
+        scrollToEnd();
+
+        long delay = Math.max(0, a.expiresAt - System.currentTimeMillis()) + 500;
+        main.postDelayed(() -> {
+            if (a.id.equals(pendingCardId) && core.engine.pending() == null) closeCard(a.id, "⏱ Délai dépassé, rien n'a été fait", Ui.DANGER);
+        }, delay);
+    }
+
+    private void closeCard(String id, String label, int color) {
+        ActionCard c = cards.get(id);
+        if (c == null) return;
+        if (id.equals(pendingCardId)) pendingCardId = null;
+        if (c.state.getVisibility() == View.VISIBLE) return;
+        c.buttons.setVisibility(View.GONE);
+        c.state.setText(label);
+        c.state.setTextColor(color);
+        c.state.setVisibility(View.VISIBLE);
+        RelayTicket t = relayTickets.remove(id);
+        if (t != null && !label.startsWith("✔")) {
+            core.worker.execute(() -> reportRemoteResult(t.client, t.commandId, "rejected", label));
         }
-        TextView text = new TextView(this);
-        text.setText(sb.length() == 0 ? "Journal vide." : sb.toString());
-        text.setTextSize(12);
-        text.setPadding(32, 16, 32, 16);
-        text.setTextIsSelectable(true);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(text);
-        new AlertDialog.Builder(this)
-                .setTitle("Journal (local, plus récent en haut)")
-                .setView(scroll)
-                .setPositiveButton("Fermer", null)
-                .setNeutralButton("Vider", (d, w) -> engine.journal().clear())
-                .show();
     }
 
-    private void configureModel() {
-        LinearLayout f = new LinearLayout(this);
-        f.setOrientation(LinearLayout.VERTICAL);
-        f.setPadding(32, 8, 32, 0);
-        CheckBox enabled = new CheckBox(this);
-        enabled.setText("Utiliser un modèle IA pour les demandes libres");
-        enabled.setChecked(modelPrefs.getBoolean("enabled", false));
-        f.addView(enabled);
-        EditText url = new EditText(this);
-        url.setSingleLine(true);
-        url.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
-        url.setHint("http://192.168.1.20:11434/v1");
-        url.setText(modelPrefs.getString("url", ""));
-        f.addView(url);
-        EditText model = new EditText(this);
-        model.setSingleLine(true);
-        model.setHint(DEFAULT_MODEL);
-        model.setText(modelPrefs.getString("model", DEFAULT_MODEL));
-        f.addView(model);
-        EditText key = new EditText(this);
-        key.setSingleLine(true);
-        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        key.setHint("Clé (facultative, vide pour Ollama local)");
-        key.setText(modelPrefs.getString("key", ""));
-        f.addView(key);
-        CheckBox jsonMode = new CheckBox(this);
-        jsonMode.setText("Forcer la sortie JSON (décocher si le serveur la refuse)");
-        jsonMode.setChecked(modelPrefs.getBoolean("json_mode", true));
-        f.addView(jsonMode);
-        CheckBox conversation = new CheckBox(this);
-        conversation.setText("Autoriser les réponses libres (sans action)");
-        conversation.setChecked(modelPrefs.getBoolean("conversation", true));
-        f.addView(conversation);
-        CheckBox strict = new CheckBox(this);
-        strict.setText("Confirmation stricte : demander mon accord pour tout sauf la lecture");
-        strict.setChecked(modelPrefs.getBoolean("strict", false));
-        f.addView(strict);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Modèle de compréhension")
-                .setMessage("Tout serveur compatible OpenAI convient : Ollama ou LM Studio sur le PC (Qwen…), "
-                        + "llama.cpp, ou un service distant HTTPS. Changer de modèle ne change pas les actions "
-                        + "ni les règles de confirmation. HTTP n'est accepté que sur le réseau local.")
-                .setView(f)
-                .setNegativeButton("Annuler", null)
-                .setNeutralButton("Tester", (d, w) -> {
-                    save(enabled, url, model, key, jsonMode, conversation, strict);
-                    submitUtterance("j'ai besoin de me concentrer pendant vingt minutes", Origin.TEXTE_LOCAL);
-                })
-                .setPositiveButton("Enregistrer", (d, w) -> save(enabled, url, model, key, jsonMode, conversation, strict))
-                .show();
-    }
-
-    private void save(CheckBox enabled, EditText url, EditText model, EditText key,
-                      CheckBox jsonMode, CheckBox conversation, CheckBox strict) {
-        String u = url.getText().toString().trim();
-        String m = model.getText().toString().trim();
-        boolean on = enabled.isChecked();
-        if (on) {
-            try {
-                new OpenAiCompatibleModel(u, m.isEmpty() ? DEFAULT_MODEL : m, "", 1000, true);
-            } catch (IllegalArgumentException e) {
-                status.setText("Modèle non enregistré : " + e.getMessage());
-                return;
-            }
+    private static String riskLabel(RiskLevel r) {
+        switch (r) {
+            case LECTURE: return "Lecture";
+            case OUVERTURE: return "Ouverture";
+            case MODIFICATION: return "Modification";
+            case SUPPRESSION: return "Suppression";
+            default: return "Communication";
         }
-        modelPrefs.edit()
-                .putBoolean("enabled", on)
-                .putString("url", u)
-                .putString("model", m.isEmpty() ? DEFAULT_MODEL : m)
-                .putString("key", key.getText().toString().trim())
-                .putBoolean("json_mode", jsonMode.isChecked())
-                .putBoolean("conversation", conversation.isChecked())
-                .putBoolean("strict", strict.isChecked())
-                .apply();
-        engine.setInterpreter(buildInterpreter());
-        engine.setPolicy(policy());
-        updateEngineLabel();
-        status.setText("Compréhension : " + engine.interpreter().name() + ".");
     }
 
-    // ------------------------------------------------------------------ relais distant
-
-    private void configureRelay() {
-        LinearLayout fields = new LinearLayout(this);
-        fields.setOrientation(LinearLayout.VERTICAL);
-        fields.setPadding(32, 8, 32, 0);
-        EditText url = new EditText(this);
-        url.setSingleLine(true);
-        url.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
-        url.setHint("https://adresse-du-relais");
-        url.setText(relayPrefs.getString("url", ""));
-        fields.addView(url);
-        EditText token = new EditText(this);
-        token.setSingleLine(true);
-        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        token.setHint("Jeton secret de l'appareil");
-        token.setText(relayPrefs.getString("device_token", ""));
-        fields.addView(token);
-        new AlertDialog.Builder(this)
-                .setTitle("Connexion au relais A21")
-                .setMessage("Ces informations seront conservées dans le stockage privé de l'application. Utilise uniquement une adresse HTTPS.")
-                .setView(fields)
-                .setNegativeButton("Annuler", null)
-                .setPositiveButton("Enregistrer", (dialog, which) -> {
-                    String endpoint = url.getText().toString().trim();
-                    String secret = token.getText().toString().trim();
-                    if (!endpoint.startsWith("https://") || secret.isEmpty()) {
-                        status.setText("Adresse HTTPS et jeton obligatoires.");
-                        return;
-                    }
-                    relayPrefs.edit().putString("url", endpoint)
-                            .putString("device_token", secret).apply();
-                    status.setText("Configuration du relais enregistrée sur ce téléphone.");
-                }).show();
-    }
-
-    private void pollRelay() {
-        String endpoint = relayPrefs.getString("url", "");
-        String secret = relayPrefs.getString("device_token", "");
-        if (endpoint.isEmpty() || secret.isEmpty()) {
-            status.setText("Configure d'abord le relais A21.");
-            configureRelay();
-            return;
+    private static int riskColor(RiskLevel r) {
+        switch (r) {
+            case LECTURE:
+            case OUVERTURE: return Ui.ACCENT;
+            case MODIFICATION: return Ui.WARN;
+            default: return Ui.DANGER;
         }
-        status.setText("Vérification du relais…");
-        worker.execute(() -> {
+    }
+
+    private static String capitalize(String s) {
+        return s == null || s.isEmpty() ? "" : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    private void scrollToEnd() { scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN)); }
+
+    private int dp(float v) { return Ui.dp(this, v); }
+
+    // ------------------------------------------------------------------ relais distant (automatique)
+
+    private final Runnable relayLoop = new Runnable() {
+        @Override public void run() {
+            if (!visible) return;
+            if (core.relayPrefs.getBoolean("auto_poll", true) && pendingCardId == null) pollRelay(false);
+            main.postDelayed(this, RELAY_POLL_MS);
+        }
+    };
+
+    /** Interroge le relais. Silencieux s'il n'est pas configuré ou s'il n'y a rien. */
+    void pollRelay(boolean verbose) {
+        String endpoint = core.relayPrefs.getString("url", "");
+        String secret = core.relayPrefs.getString("device_token", "");
+        if (endpoint.isEmpty() || secret.isEmpty()) return;
+        core.worker.execute(() -> {
             A21RelayClient client;
             JSONObject command;
             try {
                 client = new A21RelayClient(endpoint, secret);
                 command = client.poll().optJSONObject("command");
             } catch (Exception e) {
-                runOnUiThread(() -> status.setText("Relais indisponible : " + e.getMessage()));
+                if (verbose) main.post(() -> addSystem("Relais indisponible : " + e.getMessage()));
                 return;
             }
             if (command == null) {
-                runOnUiThread(() -> status.setText("Relais joignable : aucune commande en attente."));
+                if (verbose) main.post(() -> addSystem("Relais joignable : aucune commande en attente."));
                 return;
             }
             RemoteCommandPolicy.ValidatedCommand validated;
@@ -489,31 +495,34 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 String id = command.optString("id", "");
                 if (id.length() == 36) reportRemoteResult(client, id, "rejected", "Commande refusée : " + e.getMessage());
-                runOnUiThread(() -> status.setText("Commande du relais refusée : " + e.getMessage()));
+                main.post(() -> addSystem("Commande du relais refusée : " + e.getMessage()));
                 return;
             }
             ActionRequest request = RelayCommandMapper.toRequest(validated.action);
             if (request == null) {
                 List<String> titles = new ArrayList<>();
-                for (ActionSpec s : engine.registry().all()) titles.add(s.title);
+                for (ActionSpec s : core.engine.registry().all()) titles.add(s.title);
                 reportRemoteResult(client, validated.id, "completed", "Actions : " + String.join(", ", titles) + ".");
-                runOnUiThread(() -> status.setText("Liste des capacités envoyée au relais."));
+                main.post(() -> addSystem("Liste des capacités envoyée au relais."));
                 return;
             }
-            EngineResponse r = engine.submit(request, Origin.RELAIS_DISTANT, validated.expiresAt);
+            EngineResponse r = core.engine.submit(request, Origin.RELAIS_DISTANT, validated.expiresAt);
             if (r.action != null && r.status == EngineResponse.Status.CONFIRMATION_DEMANDEE) {
                 relayTickets.put(r.action.id, new RelayTicket(client, validated.id));
             } else {
                 reportRemoteResult(client, validated.id, relayStatus(r), r.display);
             }
-            runOnUiThread(() -> render(r));
+            main.post(() -> {
+                addSystem("Demande reçue du relais ChatGPT.");
+                render(r);
+            });
         });
     }
 
     private void reportToRelayIfNeeded(String preparedId, EngineResponse r) {
         if (r.status == EngineResponse.Status.CONFIRMATION_DEMANDEE) return;
         RelayTicket t = relayTickets.remove(preparedId);
-        if (t != null) worker.execute(() -> reportRemoteResult(t.client, t.commandId, relayStatus(r), r.display));
+        if (t != null) core.worker.execute(() -> reportRemoteResult(t.client, t.commandId, relayStatus(r), r.display));
     }
 
     private static String relayStatus(EngineResponse r) {
@@ -529,52 +538,8 @@ public class MainActivity extends Activity {
             String m = message == null ? "" : message;
             client.sendResult(id, result, m.length() > 900 ? m.substring(0, 900) : m);
         } catch (Exception e) {
-            runOnUiThread(() -> status.setText("Action traitée localement, mais résultat non transmis au relais."));
+            main.post(() -> addSystem("Action traitée ici, mais résultat non transmis au relais."));
         }
-    }
-
-    // ------------------------------------------------------------------ mémoire
-
-    private void initializeMemory() {
-        try {
-            if (!Python.isStarted()) {
-                Python.start(new AndroidPlatform(getApplicationContext()));
-            }
-            PyObject bridge = Python.getInstance().getModule("a21_memory_bridge");
-            String home = getFilesDir().getAbsolutePath() + "/memoryaicm";
-            String result = bridge.callAttr("initialize", home).toString();
-            memoryBridge = bridge;
-            memoryStore = new PythonMemoryStore(bridge);
-            runOnUiThread(() -> memoryStatus.setText("Mémoire locale active. " + statusSummary(result)));
-        } catch (Exception e) {
-            memoryStore = null;
-            runOnUiThread(() -> memoryStatus.setText("Mémoire indisponible : " + e.getMessage()));
-        }
-    }
-
-    private String statusSummary(String json) {
-        try {
-            JSONObject obj = new JSONObject(json);
-            return obj.optInt("facts_active", 0) + " souvenir(s) actif(s).";
-        } catch (Exception e) {
-            return "Prête.";
-        }
-    }
-
-    private void refreshMemoryStatus() {
-        worker.execute(() -> {
-            try {
-                PyObject bridge = memoryBridge;
-                if (bridge == null) {
-                    runOnUiThread(() -> memoryStatus.setText("La mémoire n'est pas encore prête."));
-                    return;
-                }
-                String summary = statusSummary(bridge.callAttr("status").toString());
-                runOnUiThread(() -> memoryStatus.setText("Mémoire locale active. " + summary));
-            } catch (Exception e) {
-                runOnUiThread(() -> memoryStatus.setText("Erreur mémoire : " + e.getMessage()));
-            }
-        });
     }
 
     // ------------------------------------------------------------------ voix
@@ -583,12 +548,11 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR");
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT,
-                confirmDialog != null && confirmDialog.isShowing() ? "Oui ou non ?" : "Dis ta demande");
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, pendingCardId != null ? "Oui ou non ?" : "Dis ta demande");
         try {
             startActivityForResult(intent, SPEECH_REQUEST);
         } catch (Exception e) {
-            status.setText("Reconnaissance vocale indisponible sur cet appareil.");
+            addSystem("Reconnaissance vocale indisponible sur cet appareil.");
         }
     }
 
@@ -596,19 +560,12 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == SPEECH_REQUEST && resultCode == RESULT_OK && data != null) {
             ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (results != null && !results.isEmpty()) submitUtterance(results.get(0), Origin.VOIX_LOCALE);
+            if (results != null && !results.isEmpty()) submit(results.get(0), Origin.VOIX_LOCALE);
         }
     }
 
     @Override protected void onDestroy() {
-        worker.execute(() -> {
-            try {
-                PyObject bridge = memoryBridge;
-                if (bridge != null) bridge.callAttr("close");
-            } catch (Exception ignored) { }
-        });
-        worker.shutdown();
-        if (confirmDialog != null) confirmDialog.dismiss();
+        main.removeCallbacksAndMessages(null);
         if (tts != null) { tts.stop(); tts.shutdown(); }
         super.onDestroy();
     }
