@@ -1,7 +1,5 @@
 package fr.a21assistant.engine;
 
-import com.sun.net.httpserver.HttpServer;
-
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -10,7 +8,9 @@ import org.junit.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -18,34 +18,66 @@ import static org.junit.Assert.*;
 
 /** Le client parle bien le format « chat/completions » (Ollama, LM Studio, llama.cpp…). */
 public class OpenAiCompatibleModelTest {
-    private HttpServer server;
+    private ServerSocket server;
+    private Thread loop;
     private final AtomicReference<JSONObject> lastRequest = new AtomicReference<>();
     private final AtomicReference<String> lastAuth = new AtomicReference<>();
     private volatile String answer;
 
+    /** Mini serveur HTTP (java.base uniquement : les tests Android n'ont pas com.sun.net.httpserver). */
     @Before public void start() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/v1/chat/completions", ex -> {
-            try (InputStream in = ex.getRequestBody()) {
-                ByteArrayOutputStream b = new ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
-                lastRequest.set(new JSONObject(new String(b.toByteArray(), StandardCharsets.UTF_8)));
+        server = new ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"));
+        loop = new Thread(() -> {
+            while (!server.isClosed()) {
+                try (Socket s = server.accept()) {
+                    handle(s);
+                } catch (Exception ignored) { }
             }
-            lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"));
-            JSONObject resp = new JSONObject().put("choices", new org.json.JSONArray()
-                    .put(new JSONObject().put("message", new JSONObject().put("role", "assistant").put("content", answer))));
-            byte[] out = resp.toString().getBytes(StandardCharsets.UTF_8);
-            ex.sendResponseHeaders(200, out.length);
-            try (OutputStream os = ex.getResponseBody()) { os.write(out); }
         });
-        server.start();
+        loop.setDaemon(true);
+        loop.start();
     }
 
-    @After public void stop() { server.stop(0); }
+    private void handle(Socket s) throws Exception {
+        InputStream in = s.getInputStream();
+        ByteArrayOutputStream head = new ByteArrayOutputStream();
+        int c, state = 0;
+        while (state < 4 && (c = in.read()) >= 0) {
+            head.write(c);
+            state = (c == '\r' || c == '\n') ? state + 1 : 0;
+        }
+        int length = 0;
+        String auth = null;
+        for (String line : new String(head.toByteArray(), StandardCharsets.UTF_8).split("\r\n")) {
+            int i = line.indexOf(':');
+            if (i < 0) continue;
+            String k = line.substring(0, i).trim().toLowerCase(java.util.Locale.ROOT);
+            String v = line.substring(i + 1).trim();
+            if (k.equals("content-length")) length = Integer.parseInt(v);
+            if (k.equals("authorization")) auth = v;
+        }
+        byte[] body = new byte[length];
+        int read = 0;
+        while (read < length) {
+            int n = in.read(body, read, length - read);
+            if (n < 0) break;
+            read += n;
+        }
+        lastRequest.set(new JSONObject(new String(body, StandardCharsets.UTF_8)));
+        lastAuth.set(auth);
+        JSONObject resp = new JSONObject().put("choices", new org.json.JSONArray()
+                .put(new JSONObject().put("message", new JSONObject().put("role", "assistant").put("content", answer))));
+        byte[] out = resp.toString().getBytes(StandardCharsets.UTF_8);
+        OutputStream os = s.getOutputStream();
+        os.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + out.length
+                + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        os.write(out);
+        os.flush();
+    }
 
-    private String base() { return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"; }
+    @After public void stop() throws Exception { server.close(); }
+
+    private String base() { return "http://127.0.0.1:" + server.getLocalPort() + "/v1"; }
 
     @Test public void finDeChaineAvecQwenSimule() throws Exception {
         answer = "{\"type\":\"action\",\"action\":\"MINUTEUR\",\"params\":{\"duree\":\"1200\"},\"confiance\":0.9}";
