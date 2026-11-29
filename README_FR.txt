@@ -1,10 +1,25 @@
-A21 ASSISTANT — prototype local 0.4.0
+A21 ASSISTANT — prototype local 0.5.0
 ======================================
 
 OBJECTIF
 A21 est un assistant Android local, conçu pour fonctionner sans abonnement API
 supplémentaire. La mémoire est fournie par le projet memoryaicm intégré à
 l'application et stockée dans l'espace privé de l'application sur le téléphone.
+
+NOUVEAU EN 0.5.0 : MOTEUR D'ASSISTANCE INDÉPENDANT DU MODÈLE
+- Toute demande suit le même chemin : comprendre → préparer → confirmer → exécuter.
+- Compréhension par règles françaises, puis, si configuré, par un modèle IA
+  (Qwen via Ollama/LM Studio sur le PC, ou tout autre modèle compatible OpenAI).
+  Changer de modèle ne change ni les actions ni les règles de confirmation.
+- A21 affiche ce qu'il a compris et ce qu'il va faire ; les actions sensibles
+  attendent « oui » (voix ou bouton), et expirent après 60 secondes.
+- Nouvelles actions : minuteur, alarme, préparer un appel (sans le lancer),
+  recherche web, réglages son/affichage/localisation/mode avion.
+- Saisie au clavier, journal local du moteur, mode « confirmation stricte ».
+- Une phrase non reconnue n'est plus mémorisée automatiquement : utiliser
+  « souviens-toi que… ».
+- « Oublie … » demande désormais une confirmation.
+- Détails : docs/MOTEUR_ASSISTANCE.md
 
 CE QUI EST DISPONIBLE DANS CETTE VERSION
 - Interface Android native.
@@ -28,6 +43,11 @@ COMMANDES VOCALES
 - « Ouvre la batterie »
 - « Ouvre les applications »
 - « Ouvre les paramètres »
+- « Mets un minuteur de 10 minutes pour les pâtes »
+- « Réveille-moi à 7h30 »
+- « Compose le 06 12 34 56 78 » (le numéro est affiché, l'appel n'est pas lancé)
+- « Cherche sur internet la météo à Lyon »
+- « Oui » / « Non » pour répondre à une demande de confirmation
 
 CONFIDENTIALITÉ ET LIMITES
 - La mémoire fonctionne localement, dans le stockage privé de l'application.
@@ -40,8 +60,10 @@ CONFIDENTIALITÉ ET LIMITES
   Une application Android ne peut pas recevoir automatiquement les messages
   de cette conversation sans intégration autorisée dédiée.
 - Pas d'API OpenAI ni de clé API dans cette version.
-- Les commandes disponibles sont locales et limitées ; ce n'est pas encore
-  un agent capable de comprendre et d'exécuter librement toutes les demandes.
+- Sans modèle IA configuré, seules les commandes explicites sont comprises.
+  Avec un modèle, les demandes libres sont traduites vers le même catalogue
+  fermé d'actions : le modèle ne peut ni inventer une action ni éviter une
+  confirmation.
 
 PLAN DU FUTUR CONNECTEUR CHATGPT
 - Le plan technique et les exigences de sécurité sont décrits dans

@@ -1,0 +1,40 @@
+# Corpus de compréhension : phrase <TAB> action attendue <TAB> paramètres attendus (clé=valeur;…)
+# « - » = aucune action ne doit être reconnue par les règles (laissé au modèle).
+# Le même corpus sert à mesurer un vrai modèle (ModelBenchmarkTest).
+aide	AIDE	
+Qu'est-ce que tu sais faire ?	AIDE	
+Est-ce que tu es prêt ?	ETAT	
+Ouvre le Wi-Fi	OUVRIR_REGLAGE	reglage=wifi
+ouvre les réglages wifi	OUVRIR_REGLAGE	reglage=wifi
+Ouvre le Bluetooth	OUVRIR_REGLAGE	reglage=bluetooth
+Montre-moi la batterie	OUVRIR_REGLAGE	reglage=batterie
+Ouvre les applications	OUVRIR_REGLAGE	reglage=applications
+ouvre les paramètres	OUVRIR_REGLAGE	reglage=parametres
+Va dans les réglages du son	OUVRIR_REGLAGE	reglage=son
+Ouvre le mode avion	OUVRIR_REGLAGE	reglage=mode_avion
+affiche la luminosité	OUVRIR_REGLAGE	reglage=affichage
+Mets un minuteur de 10 minutes	MINUTEUR	duree=600
+minuteur 1h30	MINUTEUR	duree=5400
+lance un minuteur de 5 minutes pour les pâtes	MINUTEUR	duree=300;libelle=pâtes
+Minuteur d'une demi-heure	MINUTEUR	duree=1800
+timer 45 secondes	MINUTEUR	duree=45
+Lance un minuteur de trois minutes	MINUTEUR	duree=180
+Réveille-moi à 7h30	ALARME	heure=7;minute=30
+Mets une alarme à 6 heures	ALARME	heure=6;minute=0
+alarme à 18:45	ALARME	heure=18;minute=45
+Mets un réveil à midi	ALARME	heure=12;minute=0
+Compose le 06 12 34 56 78	COMPOSER_NUMERO	numero=0612345678
+appelle le +33612345678	COMPOSER_NUMERO	numero=+33612345678
+Cherche sur internet la météo à Lyon	RECHERCHE_WEB	requete=la météo à Lyon
+recherche recette de crêpes	RECHERCHE_WEB	requete=recette de crêpes
+Souviens-toi que mon vélo est au garage	MEMORISER	texte=mon vélo est au garage
+Mémorise que Paul aime le thé	MEMORISER	texte=Paul aime le thé
+Retiens que la réunion est jeudi	MEMORISER	texte=la réunion est jeudi
+Que sais-tu sur Paul ?	RAPPELER	sujet=Paul
+Rappelle-moi mon vélo	RAPPELER	sujet=mon vélo
+Oublie Paul	OUBLIER	sujet=Paul
+Efface le souvenir du code	OUBLIER	sujet=du code
+Quel temps fait-il demain ?	-	
+Envoie un SMS à maman	-	
+J'ai besoin de me concentrer pendant une heure	-	
+bonjour	-	

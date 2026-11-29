@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  pull_request:
 
 permissions:
   contents: read
@@ -30,6 +31,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+
+      - name: Run assistance engine unit tests
+        run: gradle :app:testDebugUnitTest --no-daemon
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon

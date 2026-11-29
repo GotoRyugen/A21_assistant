@@ -13,13 +13,27 @@ android {
         // Android 12 target: keep installation/runtime behavior conservative
         // while retaining a modern compile SDK.
         targetSdk 32
-        versionCode 3
-        versionName '0.3.0'
+        versionCode 5
+        versionName '0.5.0'
 
         ndk {
             abiFilters "arm64-v8a", "armeabi-v7a"
         }
     }
+
+    testOptions {
+        unitTests.all {
+            // Affiche le rapport du banc d'essai (ModelBenchmarkTest) quand A21_MODEL_URL est défini.
+            testLogging { events 'failed', 'skipped'; exceptionFormat 'full'; showStandardStreams = true }
+        }
+    }
+}
+
+dependencies {
+    // Le moteur fr.a21assistant.engine est du Java pur : testé sur la JVM sans téléphone.
+    testImplementation 'junit:junit:4.13.2'
+    // Implémentation réelle d'org.json pour la JVM (celle d'android.jar n'est qu'un bouchon en test).
+    testImplementation 'org.json:json:20240303'
 }
 
 chaquopy {
