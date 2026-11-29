@@ -29,23 +29,35 @@ import fr.a21assistant.engine.ModelInterpreter;
 final class LocalModelManager {
     enum State { ABSENT, TELECHARGEMENT, CHARGEMENT, PRET, ERREUR, NON_PRIS_EN_CHARGE }
 
-    /** Modèles proposés : fichiers GGUF officiels de Qwen (quantification Q4_K_M). */
+    /** Modèles proposés (quantification Q4_K_M, fichiers GGUF publiés par Unsloth sur Hugging Face). */
     static final class Entry {
-        final String id, label, file, url, size;
+        final String id, label, file, url, size, license;
         final long minRamBytes;
-        Entry(String id, String label, String file, String url, String size, long minRamBytes) {
-            this.id = id; this.label = label; this.file = file; this.url = url; this.size = size; this.minRamBytes = minRamBytes;
+        Entry(String id, String label, String file, String url, String size, String license, long minRamBytes) {
+            this.id = id; this.label = label; this.file = file; this.url = url; this.size = size;
+            this.license = license; this.minRamBytes = minRamBytes;
         }
     }
 
-    static final Entry SMALL = new Entry("qwen2.5-0.5b", "Qwen 2.5 · 0,5 milliard (rapide)",
-            "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            "≈ 0,4 Go", 0L);
-    static final Entry MEDIUM = new Entry("qwen2.5-1.5b", "Qwen 2.5 · 1,5 milliard (comprend mieux)",
-            "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            "≈ 1,1 Go", 5_500_000_000L);
+    private static String hf(String repo, String file) {
+        return "https://huggingface.co/" + repo + "/resolve/main/" + file;
+    }
+
+    static final Entry QWEN35_08B = new Entry("qwen3.5-0.8b", "Qwen 3.5 · 0,8 milliard (rapide)",
+            "Qwen3.5-0.8B-Q4_K_M.gguf", hf("unsloth/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_K_M.gguf"),
+            "533 Mo", "Apache 2.0", 0L);
+    static final Entry QWEN35_2B = new Entry("qwen3.5-2b", "Qwen 3.5 · 2 milliards (équilibré)",
+            "Qwen3.5-2B-Q4_K_M.gguf", hf("unsloth/Qwen3.5-2B-GGUF", "Qwen3.5-2B-Q4_K_M.gguf"),
+            "1,3 Go", "Apache 2.0", 5_200_000_000L);
+    static final Entry QWEN35_4B = new Entry("qwen3.5-4b", "Qwen 3.5 · 4 milliards (le plus performant)",
+            "Qwen3.5-4B-Q4_K_M.gguf", hf("unsloth/Qwen3.5-4B-GGUF", "Qwen3.5-4B-Q4_K_M.gguf"),
+            "2,7 Go", "Apache 2.0", 7_000_000_000L);
+    static final Entry PHI4_MINI = new Entry("phi-4-mini", "Phi-4-mini · 3,8 milliards (Microsoft)",
+            "Phi-4-mini-instruct-Q4_K_M.gguf", hf("unsloth/Phi-4-mini-instruct-GGUF", "Phi-4-mini-instruct-Q4_K_M.gguf"),
+            "2,5 Go", "MIT", 7_000_000_000L);
+
+    /** Du plus léger au plus performant. */
+    static final Entry[] CATALOGUE = {QWEN35_08B, QWEN35_2B, QWEN35_4B, PHI4_MINI};
 
     interface Listener {
         void onChange(State state, String message, int percent);
@@ -90,12 +102,21 @@ final class LocalModelManager {
         return prefs.getString("local_label", "Modèle local");
     }
 
-    /** Choix automatique selon la mémoire vive du téléphone. */
-    Entry recommended() {
+    long totalRam() {
         ActivityManager am = (ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
         ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
         if (am != null) am.getMemoryInfo(mi);
-        return mi.totalMem >= MEDIUM.minRamBytes ? MEDIUM : SMALL;
+        return mi.totalMem;
+    }
+
+    boolean fits(Entry e) { return totalRam() >= e.minRamBytes; }
+
+    /** Choix automatique : le Qwen 3.5 le plus performant que la mémoire du téléphone supporte. */
+    Entry recommended() {
+        long ram = totalRam();
+        if (ram >= QWEN35_4B.minRamBytes) return QWEN35_4B;
+        if (ram >= QWEN35_2B.minRamBytes) return QWEN35_2B;
+        return QWEN35_08B;
     }
 
     /** Nombre de cœurs utilisés, réglé automatiquement. */

@@ -5,7 +5,8 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Modèle exécuté DANS le téléphone avec llama.cpp (bibliothèque native « a21llama »).
- * Aucun serveur : le fichier GGUF (Qwen…) est lu localement.
+ * Aucun serveur : le fichier GGUF (Qwen 3.5, Phi-4-mini…) est lu localement, avec
+ * le format de conversation enregistré dans le modèle.
  *
  * Le début du prompt (instructions + catalogue) reste en mémoire entre deux demandes :
  * seule la phrase de l'utilisateur est recalculée, ce qui rend la réponse rapide.
@@ -40,17 +41,15 @@ public final class LocalLlamaModel implements ConstrainedLanguageModel {
 
     @Override public String name() { return name; }
 
-    /** Format de conversation ChatML (Qwen 2.5 et Qwen 3). */
-    static String chatml(String system, String user) {
-        return "<|im_start|>system\n" + system + "<|im_end|>\n"
-                + "<|im_start|>user\n" + user + "<|im_end|>\n"
-                + "<|im_start|>assistant\n";
+    /** Met en forme selon le format de conversation propre au modèle (Qwen, Phi-4…). */
+    private byte[] format(String system, String user, boolean addAssistant) {
+        return nativeFormat(handle, system.getBytes(StandardCharsets.UTF_8),
+                user == null ? null : user.getBytes(StandardCharsets.UTF_8), addAssistant);
     }
 
     @Override public synchronized String complete(String system, String user, String grammar) throws Exception {
         if (handle == 0) throw new IllegalStateException("modèle fermé");
-        byte[] out = nativeComplete(handle, chatml(system, user).getBytes(StandardCharsets.UTF_8),
-                grammar == null ? "" : grammar, maxTokens);
+        byte[] out = nativeComplete(handle, format(system, user, true), grammar == null ? "" : grammar, maxTokens, false);
         return new String(out, StandardCharsets.UTF_8);
     }
 
@@ -58,10 +57,18 @@ public final class LocalLlamaModel implements ConstrainedLanguageModel {
         return complete(system, user, (String) null);
     }
 
-    /** Précalcule le début du prompt pour que la première vraie demande soit rapide. */
+    /**
+     * Précalcule les instructions et garde un instantané de l'état : chaque demande
+     * suivante ne traite plus que la phrase de l'utilisateur (y compris pour Qwen 3.5).
+     */
     public synchronized void warmUp(String system) throws Exception {
         if (handle == 0) return;
-        nativeComplete(handle, ("<|im_start|>system\n" + system + "<|im_end|>\n").getBytes(StandardCharsets.UTF_8), "", 0);
+        nativeComplete(handle, format(system, null, false), "", 0, true);
+    }
+
+    /** Nombre de jetons du prompt recalculés à la dernière demande (diagnostic, tests). */
+    public synchronized int lastPromptDecoded() {
+        return handle == 0 ? -1 : nativeLastPromptDecoded(handle);
     }
 
     public synchronized void close() {
@@ -73,6 +80,8 @@ public final class LocalLlamaModel implements ConstrainedLanguageModel {
 
     private static native void nativeInit(String libDir);
     private static native long nativeLoad(String path, int nCtx, int nThreads);
-    private static native byte[] nativeComplete(long handle, byte[] prompt, String grammar, int maxTokens);
+    private static native byte[] nativeFormat(long handle, byte[] system, byte[] user, boolean addAssistant);
+    private static native byte[] nativeComplete(long handle, byte[] prompt, String grammar, int maxTokens, boolean saveSnapshot);
+    private static native int nativeLastPromptDecoded(long handle);
     private static native void nativeFree(long handle);
 }

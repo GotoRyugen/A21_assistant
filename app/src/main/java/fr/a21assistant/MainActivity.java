@@ -151,7 +151,7 @@ public class MainActivity extends Activity {
         card.setBackground(Ui.outlined(this, Ui.SURFACE, Ui.ACCENT_DARK, 18));
         card.addView(Ui.bold(this, "Comprendre les demandes libres, sans Internet", 17, Ui.TEXT));
         TextView body = Ui.text(this, "Je peux installer " + e.label + " directement dans le téléphone ("
-                + e.size + ", choisi selon sa mémoire). Téléchargement unique, ensuite tout reste hors ligne : "
+                + e.size + ", licence " + e.license + ", choisi selon sa mémoire). Téléchargement unique, ensuite tout reste hors ligne : "
                 + "aucun serveur, rien ne sort du téléphone."
                 + (lm.onMeteredNetwork() ? "\n\n⚠ Tu es sur les données mobiles : mieux vaut attendre le Wi-Fi." : ""), 14, Ui.MUTED);
         body.setPadding(0, dp(6), 0, 0);

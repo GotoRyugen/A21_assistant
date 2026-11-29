@@ -4,6 +4,8 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -19,7 +21,22 @@ struct Session {
     llama_context * ctx = nullptr;
     const llama_vocab * vocab = nullptr;
     std::vector<llama_token> cached;  // jetons actuellement présents dans le cache (séquence 0)
+    // Instantané de l'état après les instructions : indispensable pour les modèles hybrides/récurrents
+    // (Qwen 3.5…), dont on ne peut pas effacer seulement la fin du cache.
+    std::vector<llama_token> snap_tokens;
+    std::vector<uint8_t> snap_state;
+    int last_prompt_decoded = 0;  // jetons du prompt réellement recalculés à la dernière demande
 };
+
+// Pour les tests sur PC : simule un modèle dont la fin du cache ne peut pas être effacée.
+bool force_snapshot() {
+    const char * v = std::getenv("A21_TEST_FORCE_SNAPSHOT");
+    return v != nullptr && v[0] == '1';
+}
+
+bool starts_with(const std::vector<llama_token> & all, const std::vector<llama_token> & prefix) {
+    return !prefix.empty() && prefix.size() <= all.size() && std::equal(prefix.begin(), prefix.end(), all.begin());
+}
 
 void quiet_log(ggml_log_level level, const char * text, void *) {
     (void) level;
@@ -62,7 +79,8 @@ void decode(Session * s, llama_token * tokens, int n) {
     }
 }
 
-std::string complete(Session * s, const std::string & prompt, const std::string & grammar, int max_tokens) {
+std::string complete(Session * s, const std::string & prompt, const std::string & grammar, int max_tokens,
+                     bool save_snapshot) {
     std::vector<llama_token> tokens = tokenize(s->vocab, prompt);
     const int n_ctx = (int) llama_n_ctx(s->ctx);
     if ((int) tokens.size() + max_tokens >= n_ctx) throw std::runtime_error("demande trop longue pour le contexte");
@@ -72,11 +90,22 @@ std::string complete(Session * s, const std::string & prompt, const std::string 
     while (keep < s->cached.size() && keep < tokens.size() && s->cached[keep] == tokens[keep]) keep++;
     if (keep == tokens.size() && keep > 0) keep--;  // il faut recalculer au moins un jeton pour avoir des logits
     llama_memory_t mem = llama_get_memory(s->ctx);
-    if (!llama_memory_seq_rm(mem, 0, (llama_pos) keep, -1)) {
-        llama_memory_clear(mem, true);
-        keep = 0;
+    if (keep < s->cached.size()) {
+        bool removed = !force_snapshot() && llama_memory_seq_rm(mem, 0, (llama_pos) keep, -1);
+        if (!removed) {
+            // Modèle hybride : on repart de l'instantané des instructions s'il correspond.
+            llama_memory_clear(mem, true);
+            keep = 0;
+            if (!s->snap_state.empty() && starts_with(tokens, s->snap_tokens) && s->snap_tokens.size() < tokens.size()
+                    && llama_state_seq_set_data(s->ctx, s->snap_state.data(), s->snap_state.size(), 0) > 0) {
+                keep = s->snap_tokens.size();
+            } else {
+                llama_memory_clear(mem, true);
+            }
+        }
     }
     s->cached.assign(tokens.begin(), tokens.begin() + keep);
+    s->last_prompt_decoded = (int) (tokens.size() - keep);
     try {
         decode(s, tokens.data() + keep, (int) (tokens.size() - keep));
     } catch (...) {
@@ -85,6 +114,16 @@ std::string complete(Session * s, const std::string & prompt, const std::string 
         throw;
     }
     s->cached = tokens;
+    if (save_snapshot) {
+        size_t size = llama_state_seq_get_size(s->ctx, 0);
+        s->snap_state.resize(size);
+        if (size == 0 || llama_state_seq_get_data(s->ctx, s->snap_state.data(), size, 0) != size) {
+            s->snap_state.clear();
+            s->snap_tokens.clear();
+        } else {
+            s->snap_tokens = tokens;
+        }
+    }
     if (max_tokens <= 0) return std::string();
 
     llama_sampler * chain = llama_sampler_chain_init(llama_sampler_chain_default_params());
@@ -116,6 +155,25 @@ std::string complete(Session * s, const std::string & prompt, const std::string 
     }
     llama_sampler_free(chain);
     return out;
+}
+
+// Met en forme la conversation selon le format du modèle (ChatML pour Qwen, format Phi-4…).
+std::string format_chat(Session * s, const std::string & system, const std::string * user, bool add_assistant) {
+    const char * tmpl = llama_model_chat_template(s->model, nullptr);
+    std::vector<llama_chat_message> msgs;
+    msgs.push_back({"system", system.c_str()});
+    if (user != nullptr) msgs.push_back({"user", user->c_str()});
+    for (const char * t : {tmpl, "chatml"}) {
+        if (t == nullptr) continue;
+        std::vector<char> buf(system.size() * 2 + (user ? user->size() * 2 : 0) + 512);
+        int n = llama_chat_apply_template(t, msgs.data(), msgs.size(), add_assistant, buf.data(), (int32_t) buf.size());
+        if (n > (int) buf.size()) {
+            buf.resize(n);
+            n = llama_chat_apply_template(t, msgs.data(), msgs.size(), add_assistant, buf.data(), (int32_t) buf.size());
+        }
+        if (n > 0) return std::string(buf.data(), n);
+    }
+    throw std::runtime_error("format de conversation inconnu");
 }
 
 std::string from_java(JNIEnv * env, jstring s) {
@@ -173,8 +231,37 @@ Java_fr_a21assistant_engine_LocalLlamaModel_nativeLoad(JNIEnv * env, jclass, jst
 }
 
 JNIEXPORT jbyteArray JNICALL
+Java_fr_a21assistant_engine_LocalLlamaModel_nativeFormat(JNIEnv * env, jclass, jlong handle, jbyteArray system,
+                                                        jbyteArray user, jboolean add_assistant) {
+    auto * s = reinterpret_cast<Session *>(handle);
+    if (s == nullptr) {
+        throw_java(env, "modèle fermé");
+        return nullptr;
+    }
+    auto bytes = [env](jbyteArray a) {
+        jsize len = env->GetArrayLength(a);
+        std::string out(len, '\0');
+        env->GetByteArrayRegion(a, 0, len, reinterpret_cast<jbyte *>(&out[0]));
+        return out;
+    };
+    std::string sys = bytes(system);
+    std::string usr;
+    if (user != nullptr) usr = bytes(user);
+    std::string out;
+    try {
+        out = format_chat(s, sys, user != nullptr ? &usr : nullptr, add_assistant == JNI_TRUE);
+    } catch (const std::exception & e) {
+        throw_java(env, e.what());
+        return nullptr;
+    }
+    jbyteArray result = env->NewByteArray((jsize) out.size());
+    env->SetByteArrayRegion(result, 0, (jsize) out.size(), reinterpret_cast<const jbyte *>(out.data()));
+    return result;
+}
+
+JNIEXPORT jbyteArray JNICALL
 Java_fr_a21assistant_engine_LocalLlamaModel_nativeComplete(JNIEnv * env, jclass, jlong handle, jbyteArray prompt,
-                                                          jstring grammar, jint max_tokens) {
+                                                          jstring grammar, jint max_tokens, jboolean save_snapshot) {
     auto * s = reinterpret_cast<Session *>(handle);
     if (s == nullptr) {
         throw_java(env, "modèle fermé");
@@ -185,7 +272,7 @@ Java_fr_a21assistant_engine_LocalLlamaModel_nativeComplete(JNIEnv * env, jclass,
     env->GetByteArrayRegion(prompt, 0, len, reinterpret_cast<jbyte *>(&text[0]));
     std::string out;
     try {
-        out = complete(s, text, from_java(env, grammar), max_tokens);
+        out = complete(s, text, from_java(env, grammar), max_tokens, save_snapshot == JNI_TRUE);
     } catch (const std::exception & e) {
         throw_java(env, e.what());
         return nullptr;
@@ -193,6 +280,12 @@ Java_fr_a21assistant_engine_LocalLlamaModel_nativeComplete(JNIEnv * env, jclass,
     jbyteArray result = env->NewByteArray((jsize) out.size());
     env->SetByteArrayRegion(result, 0, (jsize) out.size(), reinterpret_cast<const jbyte *>(out.data()));
     return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_a21assistant_engine_LocalLlamaModel_nativeLastPromptDecoded(JNIEnv *, jclass, jlong handle) {
+    auto * s = reinterpret_cast<Session *>(handle);
+    return s == nullptr ? -1 : s->last_prompt_decoded;
 }
 
 JNIEXPORT void JNICALL

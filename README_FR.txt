@@ -1,10 +1,17 @@
-A21 ASSISTANT — prototype local 0.7.0
+A21 ASSISTANT — prototype local 0.8.0
 ======================================
 
 OBJECTIF
 A21 est un assistant Android local, conçu pour fonctionner sans abonnement API
 supplémentaire. La mémoire est fournie par le projet memoryaicm intégré à
 l'application et stockée dans l'espace privé de l'application sur le téléphone.
+
+NOUVEAU EN 0.8.0 : MODÈLES PLUS PERFORMANTS
+- Qwen 3.5 (0,8 B, 2 B, 4 B ; licence Apache 2.0) et Phi-4-mini 3,8 B
+  (Microsoft, licence MIT). Le plus performant que la mémoire du téléphone
+  supporte est conseillé automatiquement.
+- Chaque modèle est utilisé avec son propre format de conversation.
+- Réponses rapides aussi avec l'architecture hybride de Qwen 3.5.
 
 NOUVEAU EN 0.7.0 : QWEN DANS LE TÉLÉPHONE, SANS SERVEUR
 - Le modèle Qwen tourne dans le téléphone (llama.cpp intégré). Aucun serveur,

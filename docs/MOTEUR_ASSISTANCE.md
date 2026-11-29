@@ -57,17 +57,29 @@ Garde-fous vis-à-vis du modèle (testés dans `AssistantEngineTest`) :
 Le modèle tourne **dans le téléphone** avec llama.cpp (version figée `b12200`, commit `c19043f`),
 compilé en bibliothèque native (`app/src/main/cpp`). Aucun serveur, aucune donnée envoyée.
 
-- **Installation** : au premier lancement, une carte propose d'installer Qwen. La taille est choisie
-  automatiquement selon la mémoire du téléphone : Qwen 2.5 0,5 B (≈ 0,4 Go), ou 1,5 B (≈ 1,1 Go) à partir de
-  6 Go de mémoire. Le téléchargement se fait une seule fois, depuis la page officielle de Qwen, et reprend là
-  où il s'est arrêté. On peut aussi **importer un fichier GGUF** déjà présent sur le téléphone, sans Internet.
+- **Modèles proposés** (Réglages › Intelligence), choix automatique selon la mémoire du téléphone (★) :
+
+  | Modèle | Fichier (Q4_K_M) | Licence | Mémoire du téléphone |
+  |---|---|---|---|
+  | Qwen 3.5 · 0,8 B | 533 Mo | Apache 2.0 | toutes |
+  | Qwen 3.5 · 2 B | 1,3 Go | Apache 2.0 | ≥ 6 Go |
+  | Qwen 3.5 · 4 B (le plus performant) | 2,7 Go | Apache 2.0 | ≥ 8 Go |
+  | Phi-4-mini · 3,8 B (Microsoft) | 2,5 Go | MIT | ≥ 8 Go |
+
+  Téléchargement unique (fichiers GGUF publiés par Unsloth sur huggingface.co), avec reprise ; ou **import
+  d'un fichier GGUF** déjà présent sur le téléphone, sans Internet. Qwen 3.8 n'existe qu'en très grandes
+  tailles (27 B et plus) : impossible à faire tourner dans un téléphone.
+- **Format de conversation** : lu dans le fichier du modèle (`llama_chat_apply_template`) ; ChatML pour Qwen,
+  format Phi-4 pour Phi-4-mini. N'importe quel modèle GGUF au format reconnu par llama.cpp fonctionne.
 - **Réglages automatiques** : nombre de cœurs, taille du contexte (2048) et variante processeur
   (ggml choisit au lancement la meilleure variante supportée : pas de plantage sur un ancien processeur).
 - **Sortie contrainte** : `JsonGrammar` génère depuis le catalogue une grammaire GBNF ; le modèle ne peut
   produire qu'un JSON valide (actions existantes, paramètres déclarés, valeurs de la liste fermée).
   Essentiel pour un petit modèle.
 - **Rapidité** : les instructions et le catalogue sont calculés une fois au chargement ; ensuite seule la
-  phrase de l'utilisateur est traitée (réutilisation du cache du préfixe).
+  phrase de l'utilisateur est traitée. Pour les modèles classiques, la fin du cache est effacée ; pour les
+  modèles hybrides comme Qwen 3.5, un instantané de l'état après les instructions est restauré
+  (`llama_state_seq_get_data` / `set_data`). Testé dans les deux modes (`A21_TEST_FORCE_SNAPSHOT=1`).
 - **Téléphone 32 bits** : le modèle n'est pas disponible, A21 reste utilisable avec les commandes locales.
 
 Tests : `JsonGrammarTest` ; `LocalLlamaModelNativeTest` exécute la vraie bibliothèque compilée pour PC

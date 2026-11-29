@@ -62,6 +62,25 @@ public class LocalLlamaModelNativeTest {
         assertEquals("même demande, même réponse malgré la réutilisation du cache", a, b);
     }
 
+    @Test public void seuleLaPhraseEstRecalculeeApresLePrechauffage() throws Exception {
+        LocalLlamaModel model = new LocalLlamaModel(new File(System.getenv("A21_TEST_GGUF")), "neuf", 2048, 4, 120);
+        try {
+        String grammar = JsonGrammar.forCatalogue(rig.registry, false);
+        String system = new ModelInterpreter(model, false).systemPrompt(rig.registry);
+        model.warmUp(system);
+        int prefix = model.lastPromptDecoded();
+        assertTrue("les instructions font plusieurs centaines de jetons : " + prefix, prefix > 300);
+        model.complete(system, "Demande : ouvre le wifi", grammar);
+        model.complete(system, "Demande : mets un minuteur de dix minutes", grammar);
+        int last = model.lastPromptDecoded();
+        System.out.println("préfixe " + prefix + " jetons ; demande suivante : " + last + " jetons recalculés"
+                + ("1".equals(System.getenv("A21_TEST_FORCE_SNAPSHOT")) ? " (mode instantané, comme Qwen 3.5)" : ""));
+        assertTrue("seule la phrase est recalculée, pas les instructions : " + last, last < 40);
+        } finally {
+            model.close();
+        }
+    }
+
     @Test public void moteurCompletAvecModeleEmbarque() {
         AssistantEngine engine = new AssistantEngine(rig.registry,
                 new CompositeInterpreter(rig.rules, new ModelInterpreter(model, true)));

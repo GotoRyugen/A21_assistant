@@ -51,7 +51,7 @@ public class SettingsActivity extends Activity {
         page.addView(relaySection(), Ui.matchWrap(this, 14));
         page.addView(otherSection(), Ui.matchWrap(this, 14));
 
-        TextView version = Ui.text(this, "A21 Assistant 0.7.0 · Qwen dans le téléphone, sans serveur", 12, Ui.MUTED);
+        TextView version = Ui.text(this, "A21 Assistant 0.8.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
         version.setGravity(Gravity.CENTER);
         page.addView(version, Ui.matchWrap(this, 20));
 
@@ -74,8 +74,7 @@ public class SettingsActivity extends Activity {
     // ------------------------------------------------------------------ modèle embarqué
 
     private static final int IMPORT_REQUEST = 7;
-    private Button installButton;
-    private Button otherButton;
+    private final java.util.List<Button> installButtons = new java.util.ArrayList<>();
     private Button pauseButton;
     private Button toggleButton;
 
@@ -91,13 +90,19 @@ public class SettingsActivity extends Activity {
         card.addView(progress);
 
         LocalModelManager.Entry rec = lm.recommended();
-        LocalModelManager.Entry other = rec == LocalModelManager.MEDIUM ? LocalModelManager.SMALL : LocalModelManager.MEDIUM;
-        installButton = Ui.button(this, "Installer " + rec.label + " · " + rec.size + " (conseillé)", true);
-        installButton.setOnClickListener(v -> confirmDownload(rec));
-        card.addView(installButton, Ui.matchWrap(this, 12));
-        otherButton = Ui.button(this, "Installer plutôt " + other.label + " · " + other.size, false);
-        otherButton.setOnClickListener(v -> confirmDownload(other));
-        card.addView(otherButton, Ui.matchWrap(this, 8));
+        card.addView(Ui.text(this, String.format(java.util.Locale.FRANCE, "Mémoire du téléphone : %.1f Go.",
+                lm.totalRam() / 1e9), 13, Ui.MUTED));
+        installButtons.clear();
+        for (LocalModelManager.Entry e : LocalModelManager.CATALOGUE) {
+            boolean fits = lm.fits(e);
+            String label = (e == rec ? "★ " : "") + e.label + "\n" + e.size + " · licence " + e.license
+                    + (e == rec ? " · conseillé" : fits ? "" : " · mémoire insuffisante");
+            Button b = Ui.button(this, label, e == rec);
+            b.setEnabled(fits);
+            b.setOnClickListener(v -> confirmDownload(e));
+            card.addView(b, Ui.matchWrap(this, 8));
+            installButtons.add(b);
+        }
         pauseButton = Ui.button(this, "Mettre le téléchargement en pause", false);
         pauseButton.setOnClickListener(v -> lm.cancelDownload());
         card.addView(pauseButton, Ui.matchWrap(this, 8));
@@ -117,7 +122,7 @@ public class SettingsActivity extends Activity {
         card.addView(toggleButton, Ui.matchWrap(this, 8));
 
         card.addView(note("Le modèle tourne entièrement dans le téléphone : aucun serveur, rien n'est envoyé. "
-                + "Seul le téléchargement initial utilise Internet (une fois). Taille et nombre de cœurs "
+                + "Seul le téléchargement initial utilise Internet (une fois). Le modèle conseillé (★) et le nombre de cœurs "
                 + "sont réglés automatiquement selon le téléphone. Changer de modèle ne change ni les actions "
                 + "ni les confirmations."));
         return card;
@@ -128,8 +133,9 @@ public class SettingsActivity extends Activity {
                 ? "\n\n⚠ Tu es sur les données mobiles : le téléchargement peut être décompté de ton forfait." : "";
         new AlertDialog.Builder(this)
                 .setTitle("Installer " + e.label + " ?")
-                .setMessage("Téléchargement unique de " + e.size + " depuis la page officielle de Qwen "
-                        + "(huggingface.co). Ensuite, plus aucune connexion n'est nécessaire." + metered)
+                .setMessage("Téléchargement unique de " + e.size + " (licence " + e.license + ") depuis huggingface.co. "
+                        + "Ensuite, plus aucune connexion n'est nécessaire. Le modèle précédent reste sur le "
+                        + "téléphone tant que tu ne le supprimes pas." + metered)
                 .setNegativeButton("Annuler", null)
                 .setPositiveButton("Installer", (d, w) -> core.localModel.download(e))
                 .show();
@@ -155,8 +161,9 @@ public class SettingsActivity extends Activity {
         }
         progress.setText(msg);
         boolean busy = s == LocalModelManager.State.TELECHARGEMENT || s == LocalModelManager.State.CHARGEMENT;
-        installButton.setEnabled(!busy);
-        otherButton.setEnabled(!busy);
+        for (int i = 0; i < installButtons.size(); i++) {
+            installButtons.get(i).setEnabled(!busy && lm.fits(LocalModelManager.CATALOGUE[i]));
+        }
         pauseButton.setVisibility(s == LocalModelManager.State.TELECHARGEMENT ? View.VISIBLE : View.GONE);
         toggleButton.setVisibility(installed && !busy && s != LocalModelManager.State.NON_PRIS_EN_CHARGE ? View.VISIBLE : View.GONE);
         toggleButton.setText(s == LocalModelManager.State.PRET ? "Désactiver le modèle (commandes locales seules)" : "Réactiver le modèle installé");
