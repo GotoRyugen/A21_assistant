@@ -16,7 +16,7 @@ import android.widget.TextView;
 
 /**
  * Lunettes : les options des lunettes HeyCyan depuis A21, sans leur appli d'origine.
- * Relier, lire l'état (batterie, versions, médias en attente, volume), mettre à l'heure,
+ * Relier, lire l'état (batterie, versions, médias en attente), mettre à l'heure,
  * prendre une photo, démarrer et arrêter une vidéo ou un enregistrement audio.
  *
  * Chaque commande part d'un bouton touché par l'utilisateur. Les photos, vidéos et sons

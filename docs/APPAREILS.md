@@ -63,13 +63,30 @@ Réglages › Appareils › « Mes lunettes ». A21 passe par le SDK Android du 
 | batterie et charge | `syncBattery`, plus les rapports spontanés des lunettes |
 | versions | `syncDeviceInfo` |
 | médias en attente | `glassesControl` `02 04` |
-| volume | `getVolumeControl` |
 | mise à l'heure | `syncTime` |
 | photo | `glassesControl` `02 01 01` |
 | vidéo | `02 01 02` pour démarrer, `02 01 03` pour arrêter |
 | enregistrement audio | `02 01 08` pour démarrer, `02 01 0c` pour arrêter |
 
 Les photos, vidéos et sons restent dans les lunettes : le transfert (par Wi-Fi direct) n'est pas encore fait.
+
+#### Version 0.11.1 : l'arrêt de l'appli à la lecture du volume
+
+Premier essai sur le téléphone, le 22/12 : la liaison s'ouvre, la batterie et les versions se lisent,
+puis l'appli s'arrête. Les M02S (logiciel `A02S_1.00.37`) répondent à `getVolumeControl` par une
+trame de 7 octets ; le SDK la lit jusqu'à l'octet 19 sans vérifier sa longueur
+(`VolumeControlResponse.acceptData`), sur le fil de l'écran, hors de portée du code d'A21.
+
+- A21 ne demande plus le volume.
+- `VendorGuard` retient les erreurs nées dans le code du SDK (`VendorFault.fromVendor`) : la
+  réponse illisible est notée dans le journal de l'écran Lunettes, l'appli reste ouverte. Après
+  huit réponses illisibles, A21 coupe la liaison. Une erreur du code d'A21 n'est jamais retenue.
+- Essai de la garde sur un téléphone branché : `adb shell run-as fr.a21assistant touch files/essai_garde`,
+  puis « Relier les lunettes ». A21 donne au SDK la trame courte du 22/12 ; le journal doit dire
+  « essai de la garde réussi ». Le fichier est effacé dès qu'il est lu, rien n'est envoyé aux lunettes.
+- Chaque trame reçue des lunettes est notée telle quelle dans le journal Android
+  (`trame f729 : bc …`), pour comprendre les réponses que le SDK ne reconnaît pas — par
+  exemple celle de `02 04`, revenue avec le type 0 au lieu de 4.
 Journal Android : `adb logcat -s A21Lunettes`.
 
 Le fichier du SDK n'est pas dans ce dépôt. La chaîne de construction le télécharge depuis

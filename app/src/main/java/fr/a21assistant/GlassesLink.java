@@ -2,7 +2,10 @@ package fr.a21assistant;
 
 import android.app.Application;
 import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -13,18 +16,21 @@ import com.oudmon.ble.base.bluetooth.BleAction;
 import com.oudmon.ble.base.bluetooth.BleBaseControl;
 import com.oudmon.ble.base.bluetooth.BleOperateManager;
 import com.oudmon.ble.base.bluetooth.DeviceManager;
+import com.oudmon.ble.base.bluetooth.LargeDataParser;
 import com.oudmon.ble.base.bluetooth.QCBluetoothCallbackCloneReceiver;
 import com.oudmon.ble.base.communication.LargeDataHandler;
 import com.oudmon.ble.base.communication.bigData.resp.GlassModelControlResponse;
 import com.oudmon.ble.base.communication.bigData.resp.GlassesDeviceNotifyListener;
 import com.oudmon.ble.base.communication.bigData.resp.GlassesDeviceNotifyRsp;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.Locale;
 
 import fr.a21assistant.devices.MoyoungFrame;
+import fr.a21assistant.devices.VendorFault;
 
 /**
  * Liaison avec les lunettes HeyCyan, par le SDK de leur fabricant (glasses_sdk_20250723_v01.aar).
@@ -39,6 +45,11 @@ import fr.a21assistant.devices.MoyoungFrame;
  * Tout l'état est lu et modifié sur le fil de l'écran ; le SDK répond sur ses propres fils,
  * chaque réponse est donc ramenée sur le fil de l'écran avant d'être traitée.
  * Le journal Android porte l'étiquette « A21Lunettes ».
+ *
+ * Le volume n'est pas demandé : les M02S (logiciel A02S_1.00.37) répondent par une trame de
+ * 7 octets que le SDK lit jusqu'à l'octet 19, ce qui arrêtait l'appli (22/12). Chaque trame
+ * reçue est notée telle quelle dans le journal Android, et une erreur interne du SDK est
+ * retenue par VendorGuard au lieu de fermer l'appli.
  */
 final class GlassesLink {
     interface Listener {
@@ -48,6 +59,9 @@ final class GlassesLink {
     static final String TAG = "A21Lunettes";
     private static final int JOURNAL_MAX = 60;
     private static final long CONNECT_TIMEOUT_MS = 25_000;
+    /** Au-delà, la liaison est coupée : le SDK ne comprend visiblement pas ces lunettes. */
+    private static final int VENDOR_FAULTS_MAX = 8;
+    static final String GUARD_TRIAL_FLAG = "essai_garde";
 
     private static GlassesLink instance;
 
@@ -63,6 +77,10 @@ final class GlassesLink {
     private Listener listener;
     private boolean sdkReady;
     private int attempt;
+    private int vendorFaults;
+    private boolean guardTrial;
+    /** La dernière trame reçue des lunettes, telle quelle. */
+    private String lastFrame = "";
 
     boolean connecting;
     boolean linked;
@@ -76,7 +94,6 @@ final class GlassesLink {
     int photos = -1;
     int videos = -1;
     int audios = -1;
-    String volume = "";
     boolean videoOn;
     boolean audioOn;
 
@@ -94,6 +111,9 @@ final class GlassesLink {
         if (sdkReady) return true;
         try {
             Application application = (Application) app;
+            VendorGuard.install(error -> main.post(() -> onVendorFault(error)));
+            // Enregistré avant les récepteurs du SDK : la trame est notée même si le SDK échoue à la lire.
+            LocalBroadcastManager.getInstance(app).registerReceiver(frames, new IntentFilter(BleAction.BLE_CHARACTERISTIC_CHANGED));
             LargeDataHandler.getInstance();
             BleOperateManager.getInstance(application);
             BleOperateManager.getInstance().setApplication(application);
@@ -102,11 +122,62 @@ final class GlassesLink {
             BleBaseControl.getInstance(app).setmContext(app);
             sdkReady = true;
             note("SDK des lunettes prêt");
+            File trial = new File(app.getFilesDir(), GUARD_TRIAL_FLAG);
+            if (trial.exists() && trial.delete()) main.post(this::tryGuard);
             return true;
         } catch (Throwable t) {
             fail("démarrage du SDK", t);
             return false;
         }
+    }
+
+    /** Note chaque trame reçue des lunettes, sans rien en faire d'autre. */
+    private final BroadcastReceiver frames = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            try {
+                byte[] value = intent.getByteArrayExtra(BleAction.EXTRA_VALUE);
+                String uuid = intent.getStringExtra(BleAction.EXTRA_CHARACTER_UUID);
+                lastFrame = MoyoungFrame.hex(value);
+                Log.i(TAG, "trame " + (uuid == null || uuid.length() < 8 ? "?" : uuid.substring(4, 8)) + " : " + lastFrame);
+            } catch (Throwable t) {
+                Log.w(TAG, "trame illisible", t);
+            }
+        }
+    };
+
+    /**
+     * Essai de la garde, à la demande (fichier « essai_garde » dans le dossier privé de l'appli,
+     * effacé dès qu'il est lu) : on donne au SDK la trame courte du 22/12, celle qui arrêtait
+     * l'appli. Rien n'est envoyé aux lunettes.
+     */
+    private void tryGuard() {
+        guardTrial = true;
+        note("essai de la garde : trame courte donnée au SDK");
+        changed();
+        LargeDataParser.getInstance().parseBigLargeData(LargeDataParser.uuid_notify,
+                new byte[]{(byte) 0xBC, 0x51, 0x00, 0x00, 0x00, 0x00, 0x00});
+        guardTrial = false;
+        note("essai de la garde : le SDK a lu la trame sans erreur, rien à retenir");
+        changed();
+    }
+
+    /** Une erreur née dans le SDK, retenue par VendorGuard. */
+    private void onVendorFault(Throwable error) {
+        if (guardTrial) {
+            guardTrial = false;
+            note("essai de la garde réussi : erreur du SDK retenue (" + VendorFault.describe(error) + "), l'appli reste ouverte");
+            changed();
+            return;
+        }
+        vendorFaults++;
+        note("réponse des lunettes que le SDK n'a pas su lire (" + VendorFault.describe(error) + ")"
+                + (lastFrame.isEmpty() ? "" : " · trame " + lastFrame));
+        if (vendorFaults == VENDOR_FAULTS_MAX && (linked || connecting)) {
+            note("trop de réponses illisibles : A21 coupe la liaison");
+            disconnect();
+            return;
+        }
+        changed();
     }
 
     private final QCBluetoothCallbackCloneReceiver receiver = new QCBluetoothCallbackCloneReceiver() {
@@ -197,6 +268,7 @@ final class GlassesLink {
         final int mine = ++attempt;
         connecting = true;
         linked = false;
+        vendorFaults = 0;
         note("connexion aux lunettes…");
         try {
             DeviceManager.getInstance().setDeviceAddress(address);
@@ -235,7 +307,7 @@ final class GlassesLink {
 
     // ------------------------------------------------------------------ état
 
-    /** Relit batterie, versions, médias en attente et volume, une demande après l'autre. */
+    /** Relit batterie, versions et médias en attente, une demande après l'autre. */
     void refresh() {
         if (!linked) return;
         run("batterie", () -> {
@@ -257,14 +329,6 @@ final class GlassesLink {
             changed();
         }))), 500);
         main.postDelayed(() -> control("médias en attente", new byte[]{0x02, 0x04}), 1000);
-        main.postDelayed(() -> run("volume", () -> LargeDataHandler.getInstance().getVolumeControl((cmd, r) -> main.post(() -> {
-            if (r == null) return;
-            volume = "musique " + r.getCurrVolumeMusic() + "/" + r.getMaxVolumeMusic()
-                    + " · appels " + r.getCurrVolumeCall() + "/" + r.getMaxVolumeCall()
-                    + " · système " + r.getCurrVolumeSystem() + "/" + r.getMaxVolumeSystem();
-            note("volume lu");
-            changed();
-        }))), 1500);
     }
 
     String summary() {
@@ -276,7 +340,6 @@ final class GlassesLink {
         sb.append("\nDans les lunettes : ");
         if (photos < 0) sb.append("pas encore compté");
         else sb.append(photos).append(" photo(s), ").append(videos).append(" vidéo(s), ").append(audios).append(" audio(s)");
-        sb.append("\nVolume : ").append(volume.isEmpty() ? "pas encore lu" : volume);
         return sb.toString();
     }
 
@@ -340,7 +403,8 @@ final class GlassesLink {
             if (busy == 8) audioOn = true;
             note(what + " : les lunettes répondent « " + activity(busy) + " »");
         } else {
-            note(what + " : réponse des lunettes (type " + type + ", code " + code + ")");
+            note(what + " : réponse non reconnue (type " + type + ", code " + code + ")"
+                    + (lastFrame.isEmpty() ? "" : " · trame " + lastFrame));
         }
         changed();
     }
