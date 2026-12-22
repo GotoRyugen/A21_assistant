@@ -24,6 +24,7 @@ public class SettingsActivity extends Activity {
     private TextView modelStatus;
     private TextView progress;
     private TextView memoryText;
+    private TextView devicesText;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -47,11 +48,12 @@ public class SettingsActivity extends Activity {
         page.addView(header);
 
         page.addView(modelSection(), Ui.matchWrap(this, 18));
+        page.addView(devicesSection(), Ui.matchWrap(this, 14));
         page.addView(safetySection(), Ui.matchWrap(this, 14));
         page.addView(relaySection(), Ui.matchWrap(this, 14));
         page.addView(otherSection(), Ui.matchWrap(this, 14));
 
-        TextView version = Ui.text(this, "A21 Assistant 0.9.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
+        TextView version = Ui.text(this, "A21 Assistant 0.10.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
         version.setGravity(Gravity.CENTER);
         page.addView(version, Ui.matchWrap(this, 20));
 
@@ -64,6 +66,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         core.localModel.setListener(this::onModelChange);
+        if (devicesText != null) devicesText.setText(DevicesActivity.savedSummary(this));
     }
 
     @Override protected void onPause() {
@@ -281,6 +284,22 @@ public class SettingsActivity extends Activity {
         });
         card.addView(edit, Ui.matchWrap(this, 10));
         card.addView(note("Le relais est un serveur externe : il reste éteint sauf si tu l'actives. Une fois activé, il est consulté toutes les 30 s quand A21 est ouvert, et toute demande attend ton accord."));
+        return card;
+    }
+
+    // ------------------------------------------------------------------ appareils
+
+    private View devicesSection() {
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.bold(this, "Appareils (montre, lunettes)", 18, Ui.TEXT));
+        devicesText = Ui.text(this, DevicesActivity.savedSummary(this), 14, Ui.MUTED);
+        devicesText.setPadding(0, dp(6), 0, 0);
+        card.addView(devicesText);
+        Button open = Ui.button(this, "Chercher mes appareils", false);
+        open.setOnClickListener(v -> startActivity(new Intent(this, DevicesActivity.class)));
+        card.addView(open, Ui.matchWrap(this, 10));
+        card.addView(note("A21 se connecte lui-même à la montre et aux lunettes, sans leur appli d'origine. "
+                + "Dans cette version il les reconnaît et lit leur état ; il ne leur envoie rien."));
         return card;
     }
 

@@ -1,10 +1,18 @@
-A21 ASSISTANT — prototype local 0.9.0
-======================================
+A21 ASSISTANT — prototype local 0.10.0
+=======================================
 
 OBJECTIF
 A21 est un assistant Android local, conçu pour fonctionner sans abonnement API
 supplémentaire. La mémoire est fournie par le projet memoryaicm intégré à
 l'application et stockée dans l'espace privé de l'application sur le téléphone.
+
+NOUVEAU EN 0.10.0 : APPAREILS (MONTRE, LUNETTES)
+- Réglages › Appareils : A21 cherche la montre et les lunettes en Bluetooth,
+  s'y connecte lui-même (sans Da Fit ni HeyCyan) et lit leur état : fabricant,
+  logiciel interne, batterie, services.
+- Lecture seule : cette version n'envoie rien aux appareils.
+- Tu désignes toi-même « ma montre » et « mes lunettes » ; A21 les retient.
+- Détail et suite prévue : docs/APPAREILS.md.
 
 NOUVEAU EN 0.9.0 : CARTE SD
 - Les modèles sont enregistrés automatiquement sur la carte SD amovible quand

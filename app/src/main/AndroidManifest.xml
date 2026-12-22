@@ -8,6 +8,16 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- Prévenir avant un téléchargement du modèle sur les données mobiles. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Appareils (montre, lunettes) : A21 les cherche et s'y connecte en Bluetooth basse consommation.
+         Android 12 et après : « Appareils à proximité », sans localisation.
+         Android 11 et avant : la recherche Bluetooth exige l'autorisation de position. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <application
         android:allowBackup="false"
         android:label="A21 Assistant"
@@ -26,6 +36,11 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="Réglages A21" />
+
+        <activity
+            android:name=".DevicesActivity"
+            android:exported="false"
+            android:label="Appareils A21" />
 
         <service
             android:name=".A21AccessibilityService"
