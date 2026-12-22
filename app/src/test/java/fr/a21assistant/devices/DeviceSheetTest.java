@@ -31,6 +31,28 @@ public class DeviceSheetTest {
         assertTrue(s.summary().startsWith("Appareil sans nom · Autre appareil"));
     }
 
+    @Test public void montreGloryFitPro() {
+        DeviceSheet s = new DeviceSheet();
+        s.name = "BT12";
+        s.manufacturer = "Manufacturer";
+        s.model = "lark";
+        s.services.add("0x55FF");
+        s.services.add("0x56FF");
+        assertFalse(s.speaksMoyoung());
+        assertTrue(s.speaksGloryFitPro());
+        assertEquals("GloryFit Pro", s.protocol());
+        s.model = "";
+        assertEquals("GloryFit Pro (à confirmer)", s.protocol());
+    }
+
+    @Test public void lunettesHeyCyan() {
+        DeviceSheet s = new DeviceSheet();
+        s.services.add("0x180A");
+        s.services.add("de5bf728-d711-4e47-af26-65e3012a5dc7");
+        assertTrue(s.speaksHeyCyan());
+        assertEquals("HeyCyan", s.protocol());
+    }
+
     @Test public void serviceMoyoungSansFabricant() {
         DeviceSheet s = new DeviceSheet();
         s.services.add("0xFEEA");

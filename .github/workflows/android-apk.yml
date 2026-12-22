@@ -40,6 +40,16 @@ jobs:
           { yes || true; } | "$SDKMANAGER" --install "cmake;3.31.6" > /dev/null
           ls "$ANDROID_HOME/cmake"
 
+      # Le SDK Android des lunettes HeyCyan est un fichier de leur fabricant : il n'est pas rangé dans ce
+      # dépôt. On le prend dans le dépôt public qui le diffuse, à une version figée, et on vérifie son empreinte.
+      - name: Fetch the HeyCyan glasses SDK (pinned, checksum verified)
+        shell: bash
+        run: |
+          mkdir -p app/libs
+          curl -fsSL --retry 3 -o app/libs/glasses_sdk_20250723_v01.aar \
+            "https://raw.githubusercontent.com/ebowwa/HeyCyanSmartGlassesSDK/f76a8bf40928d96387d1cc28984e7a29a9cd7ad1/android/glasses_sdk_20250723_v01.aar"
+          echo "10b88d83b21a97235e264751362605ce94d3d686395f98cd47a9964aff48f8c3  app/libs/glasses_sdk_20250723_v01.aar" | sha256sum -c -
+
       - name: Run assistance engine unit tests
         run: gradle :app:testDebugUnitTest --no-daemon
 

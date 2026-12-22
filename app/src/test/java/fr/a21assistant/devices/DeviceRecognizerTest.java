@@ -13,6 +13,7 @@ public class DeviceRecognizerTest {
 
     @Test public void montreEtLunettesParLeurNom() {
         assertEquals(DeviceKind.WATCH, DeviceRecognizer.kind("ZL54CJ", null));
+        assertEquals(DeviceKind.WATCH, DeviceRecognizer.kind("BT12", new int[0]));
         assertEquals(DeviceKind.GLASSES, DeviceRecognizer.kind("M02S_1234", new int[0]));
         assertEquals(DeviceKind.GLASSES, DeviceRecognizer.kind(" m02s_aabbccddeeff ", null));
     }

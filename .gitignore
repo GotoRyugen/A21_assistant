@@ -1,0 +1,8 @@
+# SDK des lunettes HeyCyan : fichier du fabricant, téléchargé à la construction (voir docs/APPAREILS.md).
+app/libs/*.aar
+# Produits de construction
+build/
+app/build/
+.gradle/
+app/.cxx/
+local.properties

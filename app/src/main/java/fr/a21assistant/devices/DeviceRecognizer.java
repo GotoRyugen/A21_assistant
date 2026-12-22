@@ -13,8 +13,8 @@ public final class DeviceRecognizer {
     /** Service 16 bits des montres pilotées par Da Fit (protocole Moyoung). */
     public static final int MOYOUNG_SERVICE = 0xFEEA;
 
-    /** Débuts de noms connus. La montre d'origine du projet s'annonce « ZL54CJ ». */
-    private static final String[] WATCH_NAMES = {"ZL54"};
+    /** Débuts de noms connus : « ZL54CJ » (Da Fit) et « BT12 » (GloryFit Pro), les montres d'origine du projet. */
+    private static final String[] WATCH_NAMES = {"ZL54", "BT12"};
     /** Les lunettes HeyCyan d'origine du projet s'annoncent « M02S_xxxx ». */
     private static final String[] GLASSES_NAMES = {"M02S"};
 

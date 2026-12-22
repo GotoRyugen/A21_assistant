@@ -1,6 +1,7 @@
 <!-- installLocation="auto" : l'application peut être déplacée sur la carte SD
      (Paramètres Android › Applications › A21 Assistant › Stockage › Modifier). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:installLocation="auto">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -18,8 +19,14 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- Le SDK des lunettes déclare le droit de répondre aux appels : A21 ne s'en sert pas, on le retire. -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" tools:node="remove" />
+    <!-- tools:replace / tools:remove : le SDK des lunettes déclare allowBackup="true" et
+         requestLegacyExternalStorage ; A21 garde ses propres choix. -->
     <application
         android:allowBackup="false"
+        tools:replace="android:allowBackup"
+        tools:remove="android:requestLegacyExternalStorage"
         android:label="A21 Assistant"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
@@ -41,6 +48,16 @@
             android:name=".DevicesActivity"
             android:exported="false"
             android:label="Appareils A21" />
+
+        <activity
+            android:name=".GlassesActivity"
+            android:exported="false"
+            android:label="Lunettes A21" />
+
+        <activity
+            android:name=".WatchActivity"
+            android:exported="false"
+            android:label="Montre A21" />
 
         <service
             android:name=".A21AccessibilityService"

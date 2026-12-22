@@ -1,10 +1,20 @@
-A21 ASSISTANT — prototype local 0.10.1
+A21 ASSISTANT — prototype local 0.11.0
 =======================================
 
 OBJECTIF
 A21 est un assistant Android local, conçu pour fonctionner sans abonnement API
 supplémentaire. La mémoire est fournie par le projet memoryaicm intégré à
 l'application et stockée dans l'espace privé de l'application sur le téléphone.
+
+NOUVEAU EN 0.11.0 : OPTIONS DES LUNETTES, ÉCOUTE DE LA MONTRE
+- Réglages › Appareils › « Mes lunettes » : A21 se relie aux lunettes HeyCyan
+  sans leur appli et donne leurs options : batterie, versions, médias en
+  attente, volume, mise à l'heure, photo, vidéo, enregistrement audio.
+  Les photos, vidéos et sons restent dans les lunettes pour l'instant.
+- Réglages › Appareils › « Ma montre » : A21 se relie à la montre (famille
+  GloryFit Pro, par exemple OUKITEL BT12) et note tout ce qu'elle annonce.
+  Il ne lui envoie encore aucune commande : leur liste n'est pas connue.
+- A21 reconnaît les familles Moyoung (Da Fit), GloryFit Pro et HeyCyan.
 
 NOUVEAU EN 0.10.1 : RECHERCHE DES APPAREILS PLUS CLAIRE
 - La liste distingue les appareils réellement entendus pendant la recherche

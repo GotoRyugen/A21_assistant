@@ -628,7 +628,8 @@ public class DevicesActivity extends Activity {
             }
             Log.i(TAG, line.toString());
         }
-        if (sheet.kind == DeviceKind.OTHER && sheet.speaksMoyoung()) sheet.kind = DeviceKind.WATCH;
+        if (sheet.kind == DeviceKind.OTHER && (sheet.speaksMoyoung() || sheet.speaksGloryFitPro())) sheet.kind = DeviceKind.WATCH;
+        if (sheet.kind == DeviceKind.OTHER && sheet.speaksHeyCyan()) sheet.kind = DeviceKind.GLASSES;
         setStatus("Lecture du fabricant et de la batterie…", Ui.ACCENT);
         readNext(g);
     }
@@ -678,7 +679,8 @@ public class DevicesActivity extends Activity {
     /** Affiche la fiche et coupe la liaison. {@code problem} est null quand tout a été lu. */
     private void finishRead(String problem) {
         finishedSession = session;
-        if (sheet.kind == DeviceKind.OTHER && sheet.speaksMoyoung()) sheet.kind = DeviceKind.WATCH;
+        if (sheet.kind == DeviceKind.OTHER && (sheet.speaksMoyoung() || sheet.speaksGloryFitPro())) sheet.kind = DeviceKind.WATCH;
+        if (sheet.kind == DeviceKind.OTHER && sheet.speaksHeyCyan()) sheet.kind = DeviceKind.GLASSES;
         Log.i(TAG, "fiche : " + sheet.summary().replace("\n", " | "));
         sheetText.setText(sheet.summary() + "\n\nA21 l'a seulement lu : rien ne lui a été envoyé et il n'est pas encore relié. "
                 + "Pour qu'A21 le retienne, touche le bouton qui lui correspond.");

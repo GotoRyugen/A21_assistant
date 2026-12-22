@@ -51,6 +51,48 @@ Le code d'A21 est écrit d'après cette description, sans reprendre le code de G
   échoué avec le code 133. La version 0.10.1 sépare donc « entendu » et « associé »,
   et affiche les appareils sans nom.
 
+## Version 0.11.0 : les options des lunettes, l'écoute de la montre
+
+### Lunettes HeyCyan (M02S)
+
+Réglages › Appareils › « Mes lunettes ». A21 passe par le SDK Android du fabricant
+(`glasses_sdk_20250723_v01.aar`), comme l'exemple officiel :
+
+| Option | Commande du SDK |
+|---|---|
+| batterie et charge | `syncBattery`, plus les rapports spontanés des lunettes |
+| versions | `syncDeviceInfo` |
+| médias en attente | `glassesControl` `02 04` |
+| volume | `getVolumeControl` |
+| mise à l'heure | `syncTime` |
+| photo | `glassesControl` `02 01 01` |
+| vidéo | `02 01 02` pour démarrer, `02 01 03` pour arrêter |
+| enregistrement audio | `02 01 08` pour démarrer, `02 01 0c` pour arrêter |
+
+Les photos, vidéos et sons restent dans les lunettes : le transfert (par Wi-Fi direct) n'est pas encore fait.
+Journal Android : `adb logcat -s A21Lunettes`.
+
+Le fichier du SDK n'est pas dans ce dépôt. La chaîne de construction le télécharge depuis
+`ebowwa/HeyCyanSmartGlassesSDK` (version figée, empreinte vérifiée). Pour construire à la main,
+le poser dans `app/libs/`.
+
+### Montre OUKITEL BT12 (famille GloryFit Pro)
+
+La montre du projet s'annonce « BT12 », modèle interne « lark ». Elle ne parle pas Moyoung :
+ses services sont ceux de la famille GloryFit Pro (puce Actions ATS3085L), décrite par la
+demande de fusion n° 6401 de Gadgetbridge.
+
+- commandes : service `0x55FF`, écriture `0x35F1`, notification `0x35F2` ;
+- données : service `0x56FF`, écriture `0x34F1`, notification `0x34F2` ;
+- trame : `01 | commande | mode | champ | longueur | valeur`, mode `aa` lire, `ab` écrire, `ac` rapport ;
+- fin d'une réponse en plusieurs paquets : `01 | commande | mode | fd | ou-exclusif`.
+
+Réglages › Appareils › « Ma montre » : A21 se relie, demande à recevoir les annonces de la montre
+et les affiche trame par trame (`devices/GloryFitProFrame.java`). Il ne lui envoie aucune commande :
+les numéros de commande ne sont pas dans le texte public lu ; ils sont dans le document
+`DM58-GloryFitPro-BLE-Protocol.md` joint à cette demande de fusion.
+Journal Android : `adb logcat -s A21Montre`.
+
 ## Fichiers
 
 | Fichier | Rôle |
@@ -59,14 +101,18 @@ Le code d'A21 est écrit d'après cette description, sans reprendre le code de G
 | `devices/DeviceRecognizer.java` | devine le genre d'un appareil (Java pur) |
 | `devices/DeviceSheet.java` | fiche de ce qui a été lu (Java pur) |
 | `devices/MoyoungFrame.java` | trame Moyoung version 2 (Java pur) |
+| `devices/GloryFitProFrame.java` | trame GloryFit Pro (Java pur) |
+| `GlassesLink.java`, `GlassesActivity.java` | liaison et écran des lunettes (SDK HeyCyan) |
+| `WatchActivity.java` | écran de la montre : écoute |
 
 Le paquet `fr.a21assistant.devices` n'importe rien d'Android : il est testé sur une JVM normale.
 
 ## Suite prévue
 
-1. **Montre** : envoyer une notification à la montre. Il faut d'abord le relevé de la
-   version 0.10.0 (version du protocole, services) et les numéros de commande vérifiés.
-2. **Lunettes** : brancher le SDK HeyCyan (photo, audio, batterie).
+1. **Montre** : avec la liste des commandes GloryFit Pro, lire la batterie, mettre à l'heure,
+   envoyer une notification, puis les autres réglages.
+2. **Lunettes** : récupérer les photos, vidéos et sons ; régler le volume ; brancher le bouton
+   des lunettes sur l'assistant.
 3. **Seraya** : un mode « Echos local » vers le pont du PC, avec deux actions au catalogue,
    « demander à Echos » et « lire Seraya ».
 4. **Tout relier** : une réponse de Seraya arrive sur la montre et se lit dans les lunettes.
