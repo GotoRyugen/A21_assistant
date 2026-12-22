@@ -26,6 +26,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelUuid;
 import android.util.Log;
+import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -38,7 +39,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,13 +48,14 @@ import java.util.UUID;
 import fr.a21assistant.devices.DeviceKind;
 import fr.a21assistant.devices.DeviceRecognizer;
 import fr.a21assistant.devices.DeviceSheet;
+import fr.a21assistant.devices.MoyoungFrame;
 
 /**
  * Appareils : A21 cherche la montre et les lunettes en Bluetooth basse consommation,
  * s'y connecte lui-même (sans leur appli d'origine) et lit leur état.
  *
  * Cette version ne fait que LIRE : services, fabricant, logiciel interne, batterie.
- * Elle n'écrit rien vers les appareils. Tout est inscrit dans le journal Android
+ * Elle n'écrit rien vers les appareils et ne les associe pas au téléphone. Tout est inscrit dans le journal Android
  * sous l'étiquette « A21Appareils », pour préparer l'étape suivante.
  */
 @SuppressLint("MissingPermission")
@@ -71,6 +72,7 @@ public class DevicesActivity extends Activity {
     private static final UUID MANUFACTURER = uuid16(0x2A29);
     private static final UUID MODEL = uuid16(0x2A24);
     private static final UUID FIRMWARE = uuid16(0x2A26);
+    private static final UUID HARDWARE = uuid16(0x2A27);
     private static final UUID SOFTWARE = uuid16(0x2A28);
     private static final UUID BATTERY = uuid16(0x2A19);
 
@@ -80,14 +82,24 @@ public class DevicesActivity extends Activity {
         String name = "";
         int rssi = Integer.MIN_VALUE;
         DeviceKind kind = DeviceKind.OTHER;
+        /** Déjà associé au téléphone (liste Bluetooth d'Android). */
         boolean bonded;
+        /** Réellement entendu pendant cette recherche : lui seul répondra à une connexion. */
+        boolean seen;
+        /** Indice affiché sous le nom, par exemple « adresse voisine de ZL54CJ ». */
+        String hint = "";
 
         Found(BluetoothDevice device) { this.device = device; }
     }
 
+    /** Nombre maximal d'appareils sans nom affichés (les plus proches d'abord). */
+    private static final int MAX_UNNAMED_ROWS = 6;
+    private static final String NOT_SEEN_HINT =
+            "Cet appareil n'a pas été entendu pendant la recherche : il est éteint, en veille, trop loin, "
+                    + "ou tenu par une autre appli. Allume-le, pose-le près du téléphone, puis cherche de nouveau.";
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, Found> found = new LinkedHashMap<>();
-    private final Set<String> unnamed = new HashSet<>();
     private final ArrayDeque<BluetoothGattCharacteristic> toRead = new ArrayDeque<>();
 
     private BluetoothAdapter adapter;
@@ -96,6 +108,9 @@ public class DevicesActivity extends Activity {
     private boolean renderPending;
     private BluetoothGatt gatt;
     private DeviceSheet sheet;
+    /** L'appareil en cours de connexion, et le numéro de l'essai (un second essai est fait s'il a été entendu). */
+    private Found current;
+    private int attempt;
     /** Numéro de la connexion en cours : les réponses d'une connexion précédente sont ignorées. */
     private int session;
     private int finishedSession = -1;
@@ -271,7 +286,6 @@ public class DevicesActivity extends Activity {
         session++;
         closeGatt();
         found.clear();
-        unnamed.clear();
         sheetCard.setVisibility(View.GONE);
         addBonded();
         try {
@@ -283,7 +297,8 @@ public class DevicesActivity extends Activity {
         scanning = true;
         scanButton.setEnabled(false);
         scanButton.setText("Recherche en cours…");
-        setStatus("Recherche des appareils proches (12 secondes)…", Ui.ACCENT);
+        setStatus("Recherche des appareils proches (12 secondes)… Pose la montre et les lunettes près du téléphone.",
+                Ui.ACCENT);
         Log.i(TAG, "recherche lancée");
         renderList();
         handler.postDelayed(stopScanLater, SCAN_MS);
@@ -293,10 +308,17 @@ public class DevicesActivity extends Activity {
         if (!scanning) return;
         stopScan();
         renderList();
-        setStatus(found.isEmpty() ? "Aucun appareil nommé trouvé. " + ONE_APP_HINT
-                : "Recherche terminée. Touche un appareil pour qu'A21 s'y connecte et lise son état.",
-                found.isEmpty() ? Ui.WARN : Ui.MUTED);
+        int heard = seenCount();
+        setStatus(heard == 0 ? "Aucun appareil entendu. " + ONE_APP_HINT
+                : "Recherche terminée : " + heard + " appareil(s) entendu(s). Touche-en un pour qu'A21 s'y connecte "
+                        + "et lise son état.", heard == 0 ? Ui.WARN : Ui.MUTED);
     };
+
+    private int seenCount() {
+        int n = 0;
+        for (Found f : found.values()) if (f.seen) n++;
+        return n;
+    }
 
     private void stopScan() {
         handler.removeCallbacks(stopScanLater);
@@ -309,10 +331,14 @@ public class DevicesActivity extends Activity {
         }
         scanButton.setEnabled(true);
         scanButton.setText("Chercher de nouveau");
-        Log.i(TAG, "recherche arrêtée : " + found.size() + " appareil(s) nommé(s), " + unnamed.size() + " sans nom");
+        Log.i(TAG, "recherche arrêtée : " + seenCount() + " appareil(s) entendu(s), "
+                + (found.size() - seenCount()) + " associé(s) non entendu(s)");
     }
 
-    /** Les appareils déjà associés au téléphone : une montre déjà connue n'est pas toujours en train de s'annoncer. */
+    /**
+     * Les appareils déjà associés au téléphone. Ils sont rappelés à part : être associé ne veut pas dire
+     * être joignable, et une montre associée pour les appels peut annoncer sa liaison de données autrement.
+     */
     private void addBonded() {
         Set<BluetoothDevice> bonded;
         try {
@@ -363,23 +389,31 @@ public class DevicesActivity extends Activity {
         String name = record == null ? null : record.getDeviceName();
         if (name == null || name.isEmpty()) name = safeName(device);
         if (name == null) name = "";
-        int[] services = services16(record);
-        DeviceKind kind = DeviceRecognizer.kind(name, services);
+        DeviceKind kind = DeviceRecognizer.kind(name, services16(record));
 
         Found f = found.get(address);
         if (f == null) {
-            if (name.isEmpty() && kind == DeviceKind.OTHER) {
-                unnamed.add(address);
-                return;
-            }
             f = new Found(device);
             found.put(address, f);
-            Log.i(TAG, "vu : " + label(name, address) + " · " + kind.label + " · services " + Arrays.toString(hex16(services))
-                    + " · signal " + result.getRssi());
         }
+        boolean firstTime = !f.seen;
+        f.seen = true;
+        f.rssi = result.getRssi();
         if (!name.isEmpty()) f.name = name;
         if (kind != DeviceKind.OTHER) f.kind = kind;
-        f.rssi = result.getRssi();
+        if (f.name.isEmpty() && f.hint.isEmpty()) {
+            // Sans nom : une adresse voisine de celle d'un appareil associé désigne souvent le même objet,
+            // qui annonce sa liaison de données à part de sa liaison audio.
+            Found near = neighbour(address);
+            if (near != null) {
+                f.hint = "adresse voisine de " + near.name;
+                if (f.kind == DeviceKind.OTHER) f.kind = near.kind;
+            }
+        }
+        if (firstTime) {
+            Log.i(TAG, "entendu : " + label(f.name, address) + " · " + f.kind.label
+                    + (f.hint.isEmpty() ? "" : " · " + f.hint) + " · signal " + f.rssi + " · " + describe(record));
+        }
         if (!renderPending) {
             renderPending = true;
             handler.postDelayed(() -> {
@@ -389,39 +423,74 @@ public class DevicesActivity extends Activity {
         }
     }
 
+    /** Un appareil associé et nommé dont l'adresse ne diffère de celle-ci que par le dernier octet. */
+    private Found neighbour(String address) {
+        if (address == null || address.length() != 17) return null;
+        String prefix = address.substring(0, 14);
+        for (Found other : found.values()) {
+            String a = other.device.getAddress();
+            if (other.bonded && !other.name.isEmpty() && !a.equals(address) && a.startsWith(prefix)) return other;
+        }
+        return null;
+    }
+
     private void renderList() {
         list.removeAllViews();
-        List<Found> sorted = new ArrayList<>(found.values());
-        Collections.sort(sorted, (a, b) -> {
+        List<Found> heardNamed = new ArrayList<>();
+        List<Found> heardUnnamed = new ArrayList<>();
+        List<Found> notHeard = new ArrayList<>();
+        for (Found f : found.values()) {
+            if (!f.seen) notHeard.add(f);
+            else if (f.name.isEmpty() && f.kind == DeviceKind.OTHER) heardUnnamed.add(f);
+            else heardNamed.add(f);
+        }
+        java.util.Comparator<Found> closestFirst = (a, b) -> {
             int ka = a.kind == DeviceKind.OTHER ? 1 : 0;
             int kb = b.kind == DeviceKind.OTHER ? 1 : 0;
             if (ka != kb) return ka - kb;
             return Integer.compare(b.rssi, a.rssi);
-        });
-        for (Found f : sorted) list.addView(row(f), Ui.matchWrap(this, 8));
-        if (!unnamed.isEmpty()) {
-            TextView more = Ui.text(this, unnamed.size() + " appareil(s) sans nom non affiché(s).", 12, Ui.MUTED);
-            list.addView(more, Ui.matchWrap(this, 8));
+        };
+        Collections.sort(heardNamed, closestFirst);
+        Collections.sort(heardUnnamed, closestFirst);
+        for (Found f : heardNamed) list.addView(row(f), Ui.matchWrap(this, 8));
+        int shown = 0;
+        for (Found f : heardUnnamed) {
+            if (shown++ >= MAX_UNNAMED_ROWS) break;
+            list.addView(row(f), Ui.matchWrap(this, 8));
+        }
+        if (heardUnnamed.size() > MAX_UNNAMED_ROWS) {
+            list.addView(Ui.text(this, (heardUnnamed.size() - MAX_UNNAMED_ROWS)
+                    + " autre(s) appareil(s) sans nom, plus lointain(s), non affiché(s).", 12, Ui.MUTED),
+                    Ui.matchWrap(this, 8));
+        }
+        if (!notHeard.isEmpty()) {
+            list.addView(Ui.text(this, "Associés au téléphone, mais pas entendus pendant cette recherche :", 12, Ui.MUTED),
+                    Ui.matchWrap(this, 14));
+            for (Found f : notHeard) list.addView(row(f), Ui.matchWrap(this, 6));
         }
     }
 
     private View row(Found f) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
+        boolean likely = f.seen && f.kind != DeviceKind.OTHER;
         row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
-                Ui.outlined(this, Ui.SURFACE2, f.kind == DeviceKind.OTHER ? Ui.BORDER : Ui.ACCENT, 14), null));
+                Ui.outlined(this, f.seen ? Ui.SURFACE2 : Ui.SURFACE, likely ? Ui.ACCENT : Ui.BORDER, 14), null));
         row.setPadding(dp(14), dp(10), dp(14), dp(10));
         String icon = f.kind == DeviceKind.WATCH ? "⌚ " : f.kind == DeviceKind.GLASSES ? "👓 " : "";
-        row.addView(Ui.bold(this, icon + (f.name.isEmpty() ? f.device.getAddress() : f.name), 16, Ui.TEXT));
-        String detail = (f.kind == DeviceKind.OTHER ? "Autre appareil" : f.kind.label + " probable")
-                + " · " + signal(f.rssi) + (f.bonded ? " · déjà associé au téléphone" : "");
-        row.addView(Ui.text(this, detail, 13, Ui.MUTED));
+        String title = f.name.isEmpty() ? "Appareil sans nom · " + f.device.getAddress() : f.name;
+        row.addView(Ui.bold(this, icon + title, 16, f.seen ? Ui.TEXT : Ui.MUTED));
+        StringBuilder detail = new StringBuilder(f.kind == DeviceKind.OTHER ? "Autre appareil" : f.kind.label + " probable");
+        if (!f.hint.isEmpty()) detail.append(" · ").append(f.hint);
+        detail.append(" · ").append(f.seen ? signal(f.rssi) : "pas entendu");
+        if (f.bonded) detail.append(" · associé au téléphone");
+        row.addView(Ui.text(this, detail.toString(), 13, Ui.MUTED));
         row.setOnClickListener(v -> connect(f));
         return row;
     }
 
     private static String signal(int rssi) {
-        if (rssi == Integer.MIN_VALUE) return "pas vu pendant la recherche";
+        if (rssi == Integer.MIN_VALUE) return "pas entendu";
         if (rssi >= -60) return "tout près";
         if (rssi >= -80) return "proche";
         return "loin";
@@ -431,16 +500,26 @@ public class DevicesActivity extends Activity {
 
     private void connect(Found f) {
         stopScan();
-        closeGatt();
-        final int mine = ++session;
+        current = f;
+        attempt = 1;
         sheet = new DeviceSheet();
         sheet.name = f.name;
         sheet.address = f.device.getAddress();
         sheet.kind = f.kind;
-        toRead.clear();
         sheetCard.setVisibility(View.GONE);
-        setStatus("Connexion à " + label(f.name, sheet.address) + "…", Ui.ACCENT);
-        Log.i(TAG, "connexion à " + label(f.name, sheet.address));
+        Log.i(TAG, "connexion à " + label(f.name, sheet.address) + (f.seen ? "" : " (pas entendu pendant la recherche)"));
+        openLink();
+    }
+
+    /** Ouvre la liaison vers {@link #current}. Appelé pour le premier essai, puis pour le second. */
+    private void openLink() {
+        closeGatt();
+        final int mine = ++session;
+        final Found f = current;
+        sheet.services.clear();
+        toRead.clear();
+        setStatus((attempt == 1 ? "Connexion à " : "Second essai de connexion à ") + label(f.name, sheet.address) + "…",
+                Ui.ACCENT);
         try {
             gatt = f.device.connectGatt(this, false, new Reader(mine), BluetoothDevice.TRANSPORT_LE);
         } catch (SecurityException e) {
@@ -450,14 +529,29 @@ public class DevicesActivity extends Activity {
         handler.postDelayed(() -> {
             if (mine != session || finishedSession == mine) return;
             Log.w(TAG, "délai dépassé");
-            if (sheet.services.isEmpty()) {
-                setStatus("Pas de réponse de l'appareil. " + ONE_APP_HINT, Ui.WARN);
-                session++;
-                closeGatt();
-            } else {
-                finishRead("Lecture incomplète : l'appareil a cessé de répondre.");
-            }
+            if (sheet.services.isEmpty()) linkFailed("pas de réponse");
+            else finishRead("Lecture incomplète : l'appareil a cessé de répondre.");
         }, SESSION_TIMEOUT_MS);
+    }
+
+    /** La liaison n'a pas tenu avant toute lecture : second essai si l'appareil a été entendu, explication sinon. */
+    private void linkFailed(String what) {
+        session++;
+        closeGatt();
+        final Found f = current;
+        if (f != null && f.seen && attempt == 1) {
+            attempt = 2;
+            Log.i(TAG, "second essai après : " + what);
+            setStatus("Premier essai sans succès (" + what + "). Nouvel essai…", Ui.ACCENT);
+            final int wait = session;
+            handler.postDelayed(() -> {
+                if (wait == session && current == f) openLink();
+            }, 700);
+            return;
+        }
+        Log.w(TAG, "connexion abandonnée : " + what + (f != null && !f.seen ? " (appareil non entendu)" : ""));
+        if (f != null && !f.seen) setStatus("Pas de liaison (" + what + "). " + NOT_SEEN_HINT, Ui.WARN);
+        else setStatus("Pas de liaison (" + what + "). " + ONE_APP_HINT, Ui.WARN);
     }
 
     /** Reçoit les réponses Bluetooth d'une connexion et les ramène sur le fil de l'écran. */
@@ -484,11 +578,9 @@ public class DevicesActivity extends Activity {
                     if (!started) finishRead("L'appareil n'a pas donné ses services.");
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     Log.i(TAG, "déconnecté (code " + code + ")");
-                    if (finishedSession != mine) {
-                        setStatus("Connexion impossible ou perdue (code " + code + "). " + ONE_APP_HINT, Ui.WARN);
-                        session++;
-                    }
-                    closeGatt();
+                    if (finishedSession == mine) closeGatt();
+                    else if (sheet.services.isEmpty()) linkFailed("code " + code);
+                    else finishRead("Lecture incomplète : la liaison a été coupée (code " + code + ").");
                 }
             });
         }
@@ -542,7 +634,7 @@ public class DevicesActivity extends Activity {
     }
 
     private static boolean wanted(UUID uuid) {
-        return MANUFACTURER.equals(uuid) || MODEL.equals(uuid) || FIRMWARE.equals(uuid)
+        return MANUFACTURER.equals(uuid) || MODEL.equals(uuid) || FIRMWARE.equals(uuid) || HARDWARE.equals(uuid)
                 || SOFTWARE.equals(uuid) || BATTERY.equals(uuid);
     }
 
@@ -576,6 +668,7 @@ public class DevicesActivity extends Activity {
             String text = new String(value, StandardCharsets.UTF_8).replace('\u0000', ' ').trim();
             if (MANUFACTURER.equals(uuid)) sheet.manufacturer = text;
             else if (MODEL.equals(uuid)) sheet.model = text;
+            else if (HARDWARE.equals(uuid) && sheet.model.isEmpty()) sheet.model = text;
             else if (FIRMWARE.equals(uuid)) sheet.firmware = text;
             else if (SOFTWARE.equals(uuid) && sheet.firmware.isEmpty()) sheet.firmware = text;
         }
@@ -587,10 +680,11 @@ public class DevicesActivity extends Activity {
         finishedSession = session;
         if (sheet.kind == DeviceKind.OTHER && sheet.speaksMoyoung()) sheet.kind = DeviceKind.WATCH;
         Log.i(TAG, "fiche : " + sheet.summary().replace("\n", " | "));
-        sheetText.setText(sheet.summary());
+        sheetText.setText(sheet.summary() + "\n\nA21 l'a seulement lu : rien ne lui a été envoyé et il n'est pas encore relié. "
+                + "Pour qu'A21 le retienne, touche le bouton qui lui correspond.");
         sheetCard.setVisibility(View.VISIBLE);
-        setStatus(problem == null ? "Lecture terminée. Rien n'a été envoyé à l'appareil." : problem,
-                problem == null ? Ui.OK : Ui.WARN);
+        setStatus(problem == null ? "Lecture terminée. Choisis ci-dessous : « C'est ma montre » ou « Ce sont mes lunettes »."
+                : problem, problem == null ? Ui.OK : Ui.WARN);
         closeGatt();
     }
 
@@ -641,10 +735,39 @@ public class DevicesActivity extends Activity {
         return Arrays.copyOf(out, n);
     }
 
-    private static String[] hex16(int[] services) {
-        String[] out = new String[services.length];
-        for (int i = 0; i < services.length; i++) out[i] = String.format(java.util.Locale.ROOT, "0x%04X", services[i]);
-        return out;
+    /** Ce qu'un appareil annonce : services, fabricant, données de service. Pour le journal seulement. */
+    private static String describe(ScanRecord record) {
+        if (record == null) return "annonce vide";
+        StringBuilder sb = new StringBuilder("services [");
+        List<ParcelUuid> uuids = record.getServiceUuids();
+        if (uuids != null) {
+            for (int i = 0; i < uuids.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(DeviceRecognizer.label(uuids.get(i).getUuid()));
+            }
+        }
+        sb.append(']');
+        SparseArray<byte[]> maker = record.getManufacturerSpecificData();
+        if (maker != null) {
+            for (int i = 0; i < maker.size(); i++) {
+                sb.append(String.format(java.util.Locale.ROOT, " · fabricant 0x%04X : ", maker.keyAt(i)))
+                        .append(MoyoungFrame.hex(head(maker.valueAt(i))));
+            }
+        }
+        Map<ParcelUuid, byte[]> data = record.getServiceData();
+        if (data != null) {
+            for (Map.Entry<ParcelUuid, byte[]> e : data.entrySet()) {
+                sb.append(" · données ").append(DeviceRecognizer.label(e.getKey().getUuid())).append(" : ")
+                        .append(MoyoungFrame.hex(head(e.getValue())));
+            }
+        }
+        return sb.toString();
+    }
+
+    /** Les seize premiers octets, pour ne pas noyer le journal. */
+    private static byte[] head(byte[] bytes) {
+        if (bytes == null) return new byte[0];
+        return bytes.length <= 16 ? bytes : Arrays.copyOf(bytes, 16);
     }
 
     /** L = lecture, E = écriture, e = écriture sans réponse, N = notification, I = indication. */

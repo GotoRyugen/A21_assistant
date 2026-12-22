@@ -3,7 +3,7 @@
 But : qu'A21 Assistant soit l'unique application reliée à la montre et aux lunettes,
 puis qu'elle soit reliée à Seraya (Echos, sur le PC).
 
-## Ce que fait la version 0.10.0
+## Ce que fait la version 0.10 (0.10.0, puis 0.10.1)
 
 Réglages › Appareils › « Chercher mes appareils ».
 
@@ -39,6 +39,17 @@ https://gadgetbridge.org/internals/specifics/moyoung-protocol/
 `devices/MoyoungFrame.java` code et décode cette trame ; son test rejoue l'exemple publié.
 Le code d'A21 est écrit d'après cette description, sans reprendre le code de Gadgetbridge
 (qui est sous licence AGPL).
+
+## Premier essai sur le téléphone (22/12/2026)
+
+- **Lunettes M02S** : A21 s'y connecte et lit leur logiciel interne (`A02S_1.00.37_261016`).
+  Services vus : `0xAE30`, `0x3802`, `0xAE3A`, `0x180A`, `0xFEE1`,
+  `6e40fff0-b5a3-f393-e0a9-e50e24dcca9e`, `de5bf728-d711-4e47-af26-65e3012a5dc7`.
+  Pas de service de batterie standard : la batterie passera par le SDK HeyCyan.
+- **Montre ZL54CJ** : jamais entendue pendant les recherches. L'entrée touchée venait de la
+  liste des appareils associés au téléphone (liaison audio des appels) ; la connexion a
+  échoué avec le code 133. La version 0.10.1 sépare donc « entendu » et « associé »,
+  et affiche les appareils sans nom.
 
 ## Fichiers
 

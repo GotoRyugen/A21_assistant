@@ -1,10 +1,21 @@
-A21 ASSISTANT — prototype local 0.10.0
+A21 ASSISTANT — prototype local 0.10.1
 =======================================
 
 OBJECTIF
 A21 est un assistant Android local, conçu pour fonctionner sans abonnement API
 supplémentaire. La mémoire est fournie par le projet memoryaicm intégré à
 l'application et stockée dans l'espace privé de l'application sur le téléphone.
+
+NOUVEAU EN 0.10.1 : RECHERCHE DES APPAREILS PLUS CLAIRE
+- La liste distingue les appareils réellement entendus pendant la recherche
+  de ceux qui sont seulement associés au téléphone (et qui ne répondront pas).
+- Les appareils sans nom sont affichés ; une adresse voisine de celle d'un
+  appareil associé est signalée (même objet, autre liaison).
+- Un second essai de connexion est fait tout seul ; en cas d'échec, le message
+  dit quoi faire.
+- Après la lecture, l'écran rappelle qu'A21 n'a fait que lire, et comment
+  lui faire retenir la montre ou les lunettes.
+- Le journal A21Appareils note ce que chaque appareil annonce.
 
 NOUVEAU EN 0.10.0 : APPAREILS (MONTRE, LUNETTES)
 - Réglages › Appareils : A21 cherche la montre et les lunettes en Bluetooth,
