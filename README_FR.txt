@@ -13,6 +13,11 @@ NOUVEAU EN 0.10.0 : APPAREILS (MONTRE, LUNETTES)
 - Lecture seule : cette version n'envoie rien aux appareils.
 - Tu désignes toi-même « ma montre » et « mes lunettes » ; A21 les retient.
 - Détail et suite prévue : docs/APPAREILS.md.
+- Signature fixe : à partir de cette version, toutes les constructions sont
+  signées avec la même clé de débogage (app/a21-debug.keystore). Une nouvelle
+  version s'installe donc par-dessus l'ancienne, sans effacer le modèle ni la
+  mémoire. Le passage depuis une version plus ancienne demande une dernière
+  désinstallation : sauvegarder d'abord le modèle et la mémoire.
 
 NOUVEAU EN 0.9.0 : CARTE SD
 - Les modèles sont enregistrés automatiquement sur la carte SD amovible quand
