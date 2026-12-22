@@ -6,8 +6,9 @@ on:
     branches: [main, 'claude/**']
   pull_request:
 
+# contents: write sert uniquement à publier l'APK comme version de test (dernière étape).
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -61,3 +62,23 @@ jobs:
           name: A21-Assistant-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # Dépose l'APK dans le dépôt, comme version de test publique : on peut alors le
+      # télécharger sans compte GitHub pour l'installer par le câble. Une version de test
+      # par branche, remplacée à chaque construction. Jamais sur une demande de fusion.
+      - name: Publish the APK as a test pre-release
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          TAG="test-$(echo "$GITHUB_REF_NAME" | tr '/' '-')"
+          echo "APK SHA-256: $(sha256sum "$APK" | cut -d' ' -f1)"
+          echo "APK size: $(stat -c %s "$APK")"
+          gh release delete "$TAG" --yes --cleanup-tag > /dev/null 2>&1 || true
+          gh release create "$TAG" "$APK" --prerelease --target "$GITHUB_SHA" \
+            --title "A21 Assistant, construction de test ($GITHUB_REF_NAME)" \
+            --notes "Construction de test de la branche $GITHUB_REF_NAME, commit ${GITHUB_SHA::7}. Signée avec la clé de débogage du projet (publique). Remplacée à chaque construction."
+          echo "Published: $TAG"
