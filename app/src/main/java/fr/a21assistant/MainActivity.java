@@ -280,7 +280,7 @@ public class MainActivity extends Activity {
         watchState.setText(hasWatch ? LinkStatus.state(false, w.linked, w.waiting, w.connecting, w.battery) : "à choisir");
         watchState.setTextColor(hasWatch && w.linked ? Ui.OK : Ui.MUTED);
         boolean fresh = w.linked && w.liveHeart > 0 && System.currentTimeMillis() - w.liveHeartAt < 5 * 60_000L;
-        healthState.setText(fresh ? w.liveHeart + " bpm" : "cœur, pas, sommeil");
+        healthState.setText(fresh ? w.liveHeart + " bpm" : "cœur, pas");      // une tuile étroite : « cœur, pas, sommeil » y était coupé
         healthState.setTextColor(fresh ? Ui.ROSE : Ui.MUTED);
         GlassesLink g = GlassesLink.get(this);
         boolean hasGlasses = !p.getString("glasses_address", "").isEmpty();
