@@ -70,8 +70,19 @@
         <activity
             android:name=".EchosActivity"
             android:exported="false"
-            android:label="Echos et Seraya"
+            android:label="Echos"
             android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".SerayaActivity"
+            android:exported="false"
+            android:label="Seraya"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".DevicesHubActivity"
+            android:exported="false"
+            android:label="Appareils A21" />
 
         <service
             android:name=".LinkService"

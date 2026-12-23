@@ -266,28 +266,17 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ interface
 
-    private TextView watchTab;
-    private TextView glassesTab;
     private TextView devicesLine;
 
-    private TextView tab(LinearLayout row, String label, Class<?> screen, boolean last) {
-        TextView t = Ui.chip(this, label, v -> startActivity(new Intent(this, screen)));
-        t.setGravity(Gravity.CENTER);
-        t.setSingleLine(true);
-        t.setPadding(dp(4), dp(9), dp(4), dp(9));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        lp.rightMargin = last ? 0 : dp(8);
-        row.addView(t, lp);
-        return t;
-    }
-
-    /** Onglets Montre et Lunettes en vert quand ils sont reliés ; dessous, l'état et la batterie. */
+    /** Sous les onglets : l'état et la batterie de la montre et des lunettes, en vert quand tout est relié. */
     private void refreshTabs() {
-        if (watchTab == null || glassesTab == null || devicesLine == null) return;
-        watchTab.setTextColor(WatchLink.get(this).linked ? Ui.OK : Ui.TEXT);
-        glassesTab.setTextColor(GlassesLink.get(this).linked ? Ui.OK : Ui.TEXT);
+        if (devicesLine == null) return;
         String line = LinkService.statusLine(this);
+        android.content.SharedPreferences p = getSharedPreferences(DevicesActivity.PREFS, MODE_PRIVATE);
+        boolean watchOk = p.getString("watch_address", "").isEmpty() || WatchLink.get(this).linked;
+        boolean glassesOk = p.getString("glasses_address", "").isEmpty() || GlassesLink.get(this).linked;
         devicesLine.setText(line);
+        devicesLine.setTextColor(watchOk && glassesOk ? Ui.OK : Ui.MUTED);
         devicesLine.setVisibility(line.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
@@ -320,23 +309,21 @@ public class MainActivity extends Activity {
         header.addView(settings);
         root.addView(header);
 
-        // Onglets : la montre, ses mesures, les lunettes, Echos et Seraya, à portée dès l'accueil.
-        // Quatre onglets de même largeur, qui tiennent toujours à l'écran ; l'état des appareils
-        // est écrit dessous, pour que les libellés ne changent pas de taille.
+        // Les quatre onglets d'A21, les mêmes sur chaque écran : A21 (ici), Echos et Seraya (le PC), Appareils.
+        // Dessous, l'état de la montre et des lunettes ; le toucher ouvre l'onglet Appareils.
         LinearLayout tabs = new LinearLayout(this);
         tabs.setPadding(dp(16), 0, dp(16), 0);
-        watchTab = tab(tabs, "Montre", WatchActivity.class, false);
-        tab(tabs, "Mesures", HealthActivity.class, false);
-        glassesTab = tab(tabs, "Lunettes", GlassesActivity.class, false);
-        tab(tabs, "Seraya", EchosActivity.class, true);
+        tabs.addView(Tabs.bar(this, Tabs.A21), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         root.addView(tabs);
         devicesLine = Ui.text(this, "", 12, Ui.MUTED);
-        devicesLine.setPadding(dp(18), dp(6), dp(16), dp(8));
+        devicesLine.setPadding(dp(20), dp(8), dp(16), dp(8));
+        devicesLine.setOnClickListener(v -> startActivity(new Intent(this, DevicesHubActivity.class)));
         root.addView(devicesLine);
 
         // Bandeau de progression (réglage automatique)
         banner = Ui.text(this, "", 13, Ui.ACCENT);
-        banner.setBackground(Ui.outlined(this, 0xFF0F2A2A, Ui.ACCENT_DARK, 12));
+        banner.setBackground(Ui.outlined(this, 0xFF1D1838, Ui.ACCENT_DARK, 12));
         banner.setPadding(dp(14), dp(10), dp(14), dp(10));
         banner.setVisibility(View.GONE);
         LinearLayout.LayoutParams blp = Ui.matchWrap(this, 0);

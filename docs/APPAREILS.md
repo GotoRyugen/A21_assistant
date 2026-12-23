@@ -177,6 +177,27 @@ Limite : tout cela vit tant qu'A21 tourne. Si Android ferme l'appli en arrière-
 tombent, et reviennent à la prochaine ouverture. Les garder en permanence demanderait un service
 au premier plan, avec sa notification fixe : pas encore fait.
 
+## Echos et Seraya, par le câble ou par internet (version 0.18.0)
+
+Quatre onglets, les mêmes sur chaque écran principal (`Tabs`) : **A21** (l'assistant du téléphone),
+**Echos** et **Seraya** (le PC, par le pont) et **Appareils** (`DevicesHubActivity`). Echos et Seraya
+portent les noms et les teintes des onglets de la fenêtre Echos du PC, et l'appli a pris sa palette
+(`Ui`, reprise de `echos/verre_hud.py`) : fond nuit, cartes, accent violet, rose pour Seraya.
+
+- **Echos** (`EchosActivity`) : le fil du téléphone avec l'Echos du PC (`/api/conversation?session=tinyechos`)
+  et une saisie (`/api/ask`). Les tours signés par Seraya s'affichent sous son nom.
+- **Seraya** (`SerayaActivity`) : ses réponses en entier, son journal, ses objectifs et ses procédures
+  (éditables), un cycle à la demande, le réglage de ses notifications Windows, et une demande à déposer —
+  tout par `/api/seraya`. Le propriétaire a choisi « tout piloter » le 23/12 ; le pont du PC
+  (`F:\Echos\echos\pont.py`) a été élargi en conséquence. Confirmer une action reste au clavier du PC.
+- **La liaison** (`BridgeScreen`, `EchosClient`) : le câble d'abord (`http://127.0.0.1:8791`, par adb
+  reverse), sinon l'adresse « par internet » que le propriétaire saisit — celle que Tailscale donne au PC
+  sur son réseau privé, en https (`devices/BridgeAddress` refuse tout le reste). Le pont, lui, n'écoute
+  toujours que sur le 127.0.0.1 du PC : c'est `tailscale serve`, sur le PC, qui renvoie vers lui.
+  La voie est choisie avant chaque requête par un « ping » sans jeton : une demande ne part jamais deux fois.
+
+Ce qui suit décrit la première version (0.16.0), dont l'appairage n'a pas changé.
+
 ## Echos et Seraya (version 0.16.0)
 
 A21 parle au PC par le **pont local d'Echos** (`F:\Echos\echos\pont.py`), sans rien y changer :
@@ -241,7 +262,8 @@ rouvre A21 quand on la touche.
 | `WatchLink.java`, `WatchActivity.java` | liaison et écran de la montre |
 | `DeviceAutoLink.java` | liaison automatique à l'ouverture d'A21 |
 | `LinkService.java`, `devices/LinkStatus.java` | liaison gardée quand A21 est fermée, et sa notification |
-| `EchosClient.java`, `EchosActivity.java` | pont local d'Echos : appairage, demande à Echos, Seraya |
+| `EchosClient.java`, `BridgeScreen.java`, `devices/BridgeAddress.java` | pont d'Echos : les deux voies, l'appairage, la carte de liaison |
+| `Tabs.java`, `EchosActivity.java`, `SerayaActivity.java`, `DevicesHubActivity.java` | les onglets A21 / Echos / Seraya / Appareils |
 
 Le paquet `fr.a21assistant.devices` n'importe rien d'Android : il est testé sur une JVM normale.
 

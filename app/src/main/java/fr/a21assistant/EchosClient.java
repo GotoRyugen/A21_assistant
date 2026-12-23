@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import org.json.JSONObject;
 
@@ -16,14 +17,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import fr.a21assistant.devices.BridgeAddress;
+
 /**
  * Client du pont local d'Echos (le PC du propriétaire), pour parler à Echos et à Seraya.
  *
- * Le pont n'écoute que sur le 127.0.0.1 du PC. Le téléphone l'atteint par le câble USB :
- * « Appairer.cmd », sur le PC, renvoie le 127.0.0.1:8791 du téléphone vers celui du PC
- * (adb reverse). A21 ne parle donc qu'à http://127.0.0.1:8791 — rien ne sort sur le Wi-Fi ni
- * sur Internet, et l'appli n'a le droit d'aucune autre adresse en clair
- * (res/xml/network_security_config.xml).
+ * Le pont n'écoute que sur le 127.0.0.1 du PC. Le téléphone l'atteint par deux voies :
+ *  - le câble USB : « Appairer.cmd », sur le PC, renvoie le 127.0.0.1:8791 du téléphone vers celui
+ *    du PC (adb reverse). A21 parle alors à http://127.0.0.1:8791, la seule adresse en clair
+ *    qui lui soit permise (res/xml/network_security_config.xml) ;
+ *  - internet, par le réseau privé Tailscale du propriétaire : Tailscale, sur le PC, reçoit sur
+ *    l'adresse privée et renvoie vers le pont (« tailscale serve »). A21 parle alors à l'adresse
+ *    https que le propriétaire a saisie (https://mon-pc.mon-reseau.ts.net) — jamais en clair.
+ * Le câble passe d'abord quand il répond ; sinon l'adresse internet, si elle est réglée.
  *
  * Le jeton s'obtient une fois, contre le code à usage unique que le PC affiche et que le
  * propriétaire tape lui-même. Il est rangé dans le stockage privé de l'appli, n'est jamais
@@ -38,10 +44,12 @@ final class EchosClient {
         void done(int code, JSONObject body);
     }
 
-    static final String BASE = "http://127.0.0.1:8791";
     private static final String PREFS = "a21_echos";
     private static final String KEY_TOKEN = "token";
-    private static final int CONNECT_MS = 4_000;
+    private static final String KEY_INTERNET = "internet";
+    private static final int CONNECT_MS = 6_000;
+    /** La voie choisie est gardée ce temps-là avant d'être essayée de nouveau. */
+    private static final long ROUTE_TTL_MS = 25_000;
     private static final int BODY_MAX = 512 * 1024;
 
     private static EchosClient instance;
@@ -55,8 +63,62 @@ final class EchosClient {
     private final ExecutorService worker = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
 
+    private volatile String base = BridgeAddress.LOCAL;
+    private volatile long baseAt = -ROUTE_TTL_MS;
+
     private EchosClient(Context app) {
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** L'adresse « par internet » réglée par le propriétaire, ou une chaîne vide. */
+    String internetAddress() {
+        return prefs.getString(KEY_INTERNET, "");
+    }
+
+    /** Enregistre l'adresse par internet. Rend false si elle n'est pas acceptable (https, un nom d'hôte, rien d'autre). */
+    boolean setInternetAddress(String typed) {
+        String normal = BridgeAddress.normalize(typed);
+        if (normal == null) return false;
+        prefs.edit().putString(KEY_INTERNET, normal).apply();
+        baseAt = -ROUTE_TTL_MS;
+        return true;
+    }
+
+    /** Par où est passée la dernière réponse : « le câble » ou « internet ». */
+    String via() {
+        return BridgeAddress.isLocal(base) ? "le câble" : "internet";
+    }
+
+    /**
+     * Choisit la voie, sur le fil de travail : le câble s'il répond (il refuse tout de suite quand il n'est pas posé),
+     * sinon l'adresse internet si elle est réglée. Le choix se fait AVANT la requête, par un « ping » sans jeton :
+     * une demande n'est jamais envoyée deux fois.
+     */
+    private String pickBase() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - baseAt < ROUTE_TTL_MS) return base;
+        String internet = internetAddress();
+        String chosen = BridgeAddress.LOCAL;
+        if (!internet.isEmpty() && !answers(BridgeAddress.LOCAL, 700) && answers(internet, CONNECT_MS)) chosen = internet;
+        base = chosen;
+        baseAt = now;
+        return chosen;
+    }
+
+    private static boolean answers(String address, int timeoutMs) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(address + "/api/ping").openConnection();
+            c.setConnectTimeout(timeoutMs);
+            c.setReadTimeout(Math.max(timeoutMs, 3_000));
+            c.setUseCaches(false);
+            c.setInstanceFollowRedirects(false);
+            return c.getResponseCode() > 0;         // n'importe quelle réponse : quelqu'un écoute à cette adresse
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     boolean paired() {
@@ -115,7 +177,7 @@ final class EchosClient {
     private Result call(String method, String path, JSONObject body, int readMs, boolean withToken) {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(BASE + path).openConnection();
+            c = (HttpURLConnection) new URL(pickBase() + path).openConnection();
             c.setRequestMethod(method);
             c.setConnectTimeout(CONNECT_MS);
             c.setReadTimeout(readMs);
@@ -143,6 +205,7 @@ final class EchosClient {
             }
             return new Result(code, json);
         } catch (Exception e) {
+            baseAt = -ROUTE_TTL_MS;                 // la voie sera choisie de nouveau à la prochaine requête
             // Jamais le jeton ni l'adresse complète dans le message : seulement le genre de panne.
             return new Result(0, error("pont injoignable (" + e.getClass().getSimpleName() + ")"));
         } finally {
