@@ -128,7 +128,7 @@ final class Ui {
         row.setPadding(dp(c, 3), dp(c, 3), dp(c, 3), dp(c, 3));
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
-            TextView t = text(c, labels[i], 14, MUTED);
+            TextView t = text(c, labels[i], labels.length > 4 ? 12 : 14, MUTED);   // cinq cases et plus : plus petit, pour tenir
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
             t.setPadding(dp(c, 2), dp(c, 8), dp(c, 2), dp(c, 8));

@@ -20,17 +20,20 @@ import java.util.Locale;
 /**
  * L'onglet Seraya : le même panneau que l'onglet Seraya de la fenêtre Echos du PC, par le pont.
  *
- * Quatre volets — Réponses (ce qu'elle a répondu, en entier), Journal, Objectifs, Procédures — et en bas une
- * demande à lui déposer. Le propriétaire a choisi « tout piloter » : d'ici on peut aussi réécrire ses objectifs
+ * Cinq volets — Dialogue (la boîte de dialogue : tout ce qu'on lui dit et tout ce qu'elle dit, par la voix, le
+ * fil ou ses réponses), Réponses (en entier), Journal, Objectifs, Procédures — et en bas la ligne où lui écrire. Le propriétaire a choisi « tout piloter » : d'ici on peut aussi réécrire ses objectifs
  * et ses procédures, forcer un cycle et régler quand Windows sonne pour elle. Tout passe par /api/seraya ;
  * ce que le pont ne laisse pas passer reste grisé, avec la raison.
  */
 public class SerayaActivity extends BridgeScreen {
-    private static final String[] PANES = {"Réponses", "Journal", "Objectifs", "Procédures"};
+    private static final String[] PANES = {"Dialogue", "Réponses", "Journal", "Objectifs", "Procédures"};
     private static final String[] NOTIFY = {"important", "tout", "rien"};
     private static final int TEXT_MAX = 8_000;
 
     private final SimpleDateFormat stamp = new SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE);
+    private LinearLayout page;
+    private LinearLayout talk;
+    private String talkShown = "";
     private JSONObject board;
     private int pane;
     private boolean busy;
@@ -44,7 +47,7 @@ public class SerayaActivity extends BridgeScreen {
     private Button cycleButton;
     private LinearLayout paneTabs;
     private LinearLayout notifyTabs;
-    private final View[] panes = new View[4];
+    private final View[] panes = new View[5];
     private LinearLayout answers;
     private TextView journal;
     private EditText objectives;
@@ -59,6 +62,7 @@ public class SerayaActivity extends BridgeScreen {
     @Override int tab() { return Tabs.SERAYA; }
 
     @Override void buildBody(LinearLayout page) {
+        this.page = page;
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(4), dp(14), 0, 0);
@@ -87,11 +91,9 @@ public class SerayaActivity extends BridgeScreen {
         paneTabs = Ui.segments(this, PANES, rose, 0, this::showPane);
         page.addView(paneTabs, Ui.matchWrap(this, 12));
 
-        panes[0] = answersPane();
-        panes[1] = journalPane();
-        panes[2] = objectivesPane();
-        panes[3] = proceduresPane();
-        for (View p : panes) page.addView(p, Ui.matchWrap(this, 10));
+        note = Ui.text(this, "", 12, Ui.MUTED);
+        note.setPadding(dp(4), dp(8), dp(4), 0);
+        page.addView(note);
 
         LinearLayout notify = Ui.card(this);
         notify.addView(Ui.bold(this, "Notifications Windows", 14, Ui.TEXT));
@@ -102,11 +104,19 @@ public class SerayaActivity extends BridgeScreen {
         int[] quiet = {Ui.MUTED};
         notifyTabs = Ui.segments(this, NOTIFY, quiet, -1, this::setNotifications);
         notify.addView(notifyTabs, Ui.matchWrap(this, 10));
-        page.addView(notify, Ui.matchWrap(this, 14));
 
-        note = Ui.text(this, "", 12, Ui.MUTED);
-        note.setPadding(dp(4), dp(10), dp(4), 0);
-        page.addView(note);
+        // Le dialogue est le dernier élément de la page : sa dernière parole touche la ligne où l'on écrit.
+        // Le réglage des notifications vit sous le journal, là où on règle plutôt qu'on ne parle.
+        LinearLayout journalAndNotify = new LinearLayout(this);
+        journalAndNotify.setOrientation(LinearLayout.VERTICAL);
+        journalAndNotify.addView(journalPane());
+        journalAndNotify.addView(notify, Ui.matchWrap(this, 14));
+        panes[0] = dialoguePane();
+        panes[1] = answersPane();
+        panes[2] = journalAndNotify;
+        panes[3] = objectivesPane();
+        panes[4] = proceduresPane();
+        for (View p : panes) page.addView(p, Ui.matchWrap(this, 10));
         showPane(0);
     }
 
@@ -135,6 +145,70 @@ public class SerayaActivity extends BridgeScreen {
     }
 
     // ------------------------------------------------------------------ les volets
+
+    private View dialoguePane() {
+        talk = new LinearLayout(this);
+        talk.setOrientation(LinearLayout.VERTICAL);
+        return talk;
+    }
+
+    /**
+     * La boîte de dialogue : tout ce qu'on dit à Seraya et tout ce qu'elle dit, dans l'ordre, la plus récente en bas.
+     * Refaite seulement quand une parole de plus est arrivée.
+     */
+    private void paintDialogue() {
+        JSONArray list = board.optJSONArray("dialogue");
+        if (list == null) {
+            talk.removeAllViews();
+            talk.addView(plain("Echos tourne encore sur l'ancien code : la boîte de dialogue s'affichera ici dans la minute, ou après un redémarrage d'Echos."));
+            talkShown = "";
+            return;
+        }
+        int n = list.length();
+        JSONObject last = n == 0 ? null : list.optJSONObject(n - 1);
+        String print = n + ":" + (last == null ? "" : String.valueOf(last.optDouble("ts", 0)));
+        if (print.equals(talkShown)) return;
+        talkShown = print;
+        talk.removeAllViews();
+        if (n == 0) {
+            talk.addView(plain("Rien encore. Écris-lui en bas : ta demande et sa réponse s'afficheront ici."));
+            return;
+        }
+        JSONObject before = null;
+        for (int i = 0; i < n; i++) {
+            JSONObject x = list.optJSONObject(i);
+            if (x == null) continue;
+            boolean mine = "vous".equals(x.optString("qui"));
+            String when = x.optDouble("ts", 0) > 0 ? stamp.format(new Date((long) (x.optDouble("ts", 0) * 1000))) : "";
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(12), dp(8), dp(12), dp(10));
+            if (mine) box.setBackground(Ui.rounded(this, Ui.SURFACE2, 12));
+            box.addView(Ui.bold(this, (mine ? "VOUS" : "SERAYA") + (when.isEmpty() ? "" : "   " + when), 11, mine ? Ui.MUTED : Ui.ROSE));
+            String title = x.optString("titre", "").trim();
+            String stem = x.optString("stem", "");
+            boolean follows = before != null && "vous".equals(before.optString("qui")) && !stem.isEmpty() && stem.equals(before.optString("stem"));
+            if (!mine && !title.isEmpty() && !follows) {
+                TextView head = Ui.bold(this, title, 14, Ui.TEXT);
+                head.setPadding(0, dp(3), 0, 0);
+                box.addView(head);
+            }
+            TextView text = Ui.text(this, clip(x.optString("texte", "").trim()), 14, Ui.TEXT);
+            text.setPadding(0, dp(3), 0, 0);
+            text.setTextIsSelectable(true);
+            box.addView(text);
+            talk.addView(box, Ui.matchWrap(this, i == 0 ? 0 : 6));
+            before = x;
+        }
+        if (pane == 0) toBottom();
+    }
+
+    private void toBottom() {
+        if (page.getParent() instanceof android.widget.ScrollView) {
+            final android.widget.ScrollView scroll = (android.widget.ScrollView) page.getParent();
+            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
 
     private View answersPane() {
         answers = new LinearLayout(this);
@@ -200,6 +274,7 @@ public class SerayaActivity extends BridgeScreen {
         pane = index;
         Ui.select(paneTabs, index);
         for (int i = 0; i < panes.length; i++) panes[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+        if (index == 0) toBottom();
     }
 
     // ------------------------------------------------------------------ lecture
@@ -230,6 +305,7 @@ public class SerayaActivity extends BridgeScreen {
                 + " compétences · moteur " + (e.optBoolean("moteur") ? "allumé" : "éteint"));
         stateLine.setTextColor(nWaiting > 0 ? Ui.WARN : Ui.MUTED);
 
+        paintDialogue();
         paintAnswers();
         StringBuilder j = new StringBuilder(clip(board.optString("texte", "").trim()));
         j.append(nWaiting == 0 ? "\n\nEn attente : rien." : "\n\nEn attente (" + nWaiting + ") :");
@@ -365,9 +441,13 @@ public class SerayaActivity extends BridgeScreen {
         post(body("demande", text), 30, (ok, said) -> {
             busy = false;
             if (ok) input.setText("");
-            say(ok ? said + ". Sa réponse arrivera dans Réponses." : "Dépôt refusé : " + said, ok ? Ui.OK : Ui.WARN);
+            say(ok ? said + ". Sa réponse arrivera ici, dans Dialogue." : "Dépôt refusé : " + said, ok ? Ui.OK : Ui.WARN);
             render();
-            if (ok) main.postDelayed(this::load, 4_000);
+            if (ok) {
+                showPane(0);
+                load();                                  // ta demande s'affiche tout de suite ; sa réponse au prochain cycle
+                main.postDelayed(this::load, 12_000);
+            }
         });
     }
 

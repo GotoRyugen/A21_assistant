@@ -188,7 +188,8 @@ et les réglages de liaison restent dans Réglages › Appareils.
 
 - **Echos** (`EchosActivity`) : le fil du téléphone avec l'Echos du PC (`/api/conversation?session=tinyechos`)
   et une saisie (`/api/ask`). Les tours signés par Seraya s'affichent sous son nom.
-- **Seraya** (`SerayaActivity`) : ses réponses en entier, son journal, ses objectifs et ses procédures
+- **Seraya** (`SerayaActivity`) : sa boîte de dialogue (tout ce qu'on lui dit et tout ce qu'elle dit, quelle que
+  soit sa porte de sortie sur le PC — depuis la 0.18.3), ses réponses en entier, son journal, ses objectifs et ses procédures
   (éditables), un cycle à la demande, le réglage de ses notifications Windows, et une demande à déposer —
   tout par `/api/seraya`. Le propriétaire a choisi « tout piloter » le 23/12 ; le pont du PC
   (`F:\Echos\echos\pont.py`) a été élargi en conséquence. Confirmer une action reste au clavier du PC.
