@@ -27,6 +27,7 @@ import java.util.TimeZone;
 import java.util.UUID;
 
 import fr.a21assistant.devices.GloryFitProCommands;
+import fr.a21assistant.devices.GloryFitProHealth;
 import fr.a21assistant.devices.GloryFitProReading;
 import fr.a21assistant.devices.GloryFitProReassembler;
 import fr.a21assistant.devices.MoyoungFrame;
@@ -118,6 +119,10 @@ final class WatchLink {
     int steps = -1;
     int calories = -1;
     int distanceMeters = -1;
+    /** Résumé des dernières mesures lues (cœur, SpO₂…) ; vide tant que rien n'a été lu. */
+    String healthLine = "";
+    /** Résumé du dernier sommeil lu ; vide tant que rien n'a été lu. */
+    String sleepLine = "";
     /** Pourquoi la dernière liaison s'est arrêtée ; vide quand tout va bien. */
     String lastProblem = "";
 
@@ -517,6 +522,15 @@ final class WatchLink {
         send("texte pour la montre", GloryFitProCommands.notification("A21", title, body.trim(), notificationId, slice));
     }
 
+    /** Lit ce que la montre enregistre : mesures du jour (cœur, SpO₂…) et sommeil des 7 derniers jours. */
+    void syncHealth() {
+        long now = System.currentTimeMillis() / 1000;
+        long dayStart = now - 24 * 3600;
+        send("index des mesures", GloryFitProCommands.historyIndex(dayStart, now));
+        send("mesures du jour", GloryFitProCommands.historyMinutes(dayStart, now));
+        send("sommeil (7 jours)", GloryFitProCommands.historySleep(now - 7 * 24 * 3600, now));
+    }
+
     // ------------------------------------------------------------------ réception
 
     private void heard(UUID uuid, byte[] value) {
@@ -529,6 +543,10 @@ final class WatchLink {
         }
         GloryFitProReassembler.Message message = reassembler.feed(value);
         if (message == null) return;
+        if (message.group == GloryFitProCommands.HISTORY && message.chunked) {
+            heardHistory(message);
+            return;
+        }
         GloryFitProReading reading = GloryFitProReading.of(message);
         if (reading.battery >= 0) {
             battery = reading.battery;
@@ -541,6 +559,36 @@ final class WatchLink {
         if (reading.calories >= 0) calories = reading.calories;
         if (reading.distanceMeters >= 0) distanceMeters = reading.distanceMeters;
         note(reading.text);
+        changed();
+    }
+
+    /** Une suite de mesures du groupe 0xC6, demandée par A21 (pas une poussée spontanée). */
+    private void heardHistory(GloryFitProReassembler.Message message) {
+        if (message.mode != GloryFitProCommands.GET) {
+            // La montre pousse des mesures d'elle-même : on le note sans décoder (format différent).
+            note("la montre a poussé des mesures (" + message.chunks + " paquet(s))");
+            changed();
+            return;
+        }
+        if (message.op == GloryFitProCommands.OP_SLEEP) {
+            List<GloryFitProHealth.Sleep> phases = GloryFitProHealth.decodeSleep(message.body());
+            if (phases.isEmpty()) {
+                sleepLine = "aucun sommeil enregistré sur la période";
+            } else {
+                int total = 0;
+                int deep = 0;
+                for (GloryFitProHealth.Sleep s : phases) {
+                    if (s.stage != 4) total += s.minutes;
+                    if (s.stage == 1) deep += s.minutes;
+                }
+                sleepLine = phases.size() + " phase(s) · " + heuresMinutes(total) + " dont " + heuresMinutes(deep) + " de profond";
+            }
+            note("sommeil : " + sleepLine);
+        } else {
+            List<GloryFitProHealth.Minute> minutes = GloryFitProHealth.decodeMinutes(message.body());
+            healthLine = GloryFitProHealth.summarize(minutes);
+            note("mesures : " + healthLine);
+        }
         changed();
     }
 
@@ -560,6 +608,21 @@ final class WatchLink {
             if (distanceMeters >= 0) sb.append(" · ").append(distanceMeters).append(" m");
         }
         return sb.toString();
+    }
+
+    /** Les mesures de santé lues, pour la carte « Santé » ; vide tant que rien n'a été lu. */
+    String healthSummary() {
+        if (healthLine.isEmpty() && sleepLine.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        sb.append("Mesures : ").append(healthLine.isEmpty() ? "pas encore lues" : healthLine);
+        sb.append("\nSommeil : ").append(sleepLine.isEmpty() ? "pas encore lu" : sleepLine);
+        sb.append("\nChiffres à confirmer en portant la montre.");
+        return sb.toString();
+    }
+
+    private static String heuresMinutes(int minutes) {
+        if (minutes < 60) return minutes + " min";
+        return (minutes / 60) + " h " + String.format(Locale.ROOT, "%02d", minutes % 60);
     }
 
     String journalText() {

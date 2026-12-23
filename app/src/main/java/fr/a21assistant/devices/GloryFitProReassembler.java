@@ -55,11 +55,23 @@ public final class GloryFitProReassembler {
         return packet != null && packet.length >= 3 && (packet[0] & 0xFF) == GloryFitProCommands.START;
     }
 
-    /** Ce paquet est-il un morceau (ou la fin) d'une réponse longue ? */
+    /**
+     * Ce paquet est-il un morceau (ou la fin) d'une réponse longue ?
+     *
+     * Deux formes se présentent : le mode doublé (01 | groupe | aa aa | …), utilisé pour la fiche
+     * et le résumé du jour ; et les suites de mesures du groupe 0xC6 (01 | c6 | mode | opération | …),
+     * où le mode et l'opération diffèrent. Les autres paquets sont des réponses courtes.
+     */
     public static boolean isChunk(byte[] packet) {
-        if (!isFrame(packet) || packet.length < 5 || packet[2] != packet[3]) return false;
+        if (!isFrame(packet) || packet.length < 5) return false;
         int mode = packet[2] & 0xFF;
-        return mode == GloryFitProCommands.GET || mode == GloryFitProCommands.SET || mode == GloryFitProCommands.REPORT;
+        int op = packet[3] & 0xFF;
+        if (mode == op && (mode == GloryFitProCommands.GET || mode == GloryFitProCommands.SET || mode == GloryFitProCommands.REPORT)) {
+            return true;
+        }
+        return (packet[1] & 0xFF) == GloryFitProCommands.HISTORY
+                && (mode == GloryFitProCommands.GET || mode == GloryFitProCommands.REPORT)
+                && op >= 0x01 && op <= 0x04;
     }
 
     /** Oublie les réponses longues en cours : à appeler quand la liaison se ferme. */
@@ -80,7 +92,11 @@ public final class GloryFitProReassembler {
             byte[] body = packet.length > 4 ? Arrays.copyOfRange(packet, 4, packet.length) : new byte[0];
             return new Message(group, mode, op, false, 0, null, body);
         }
-        int key = (group << 8) | mode;
+        int op3 = packet[3] & 0xFF;
+        // Suite de mesures (0xC6) : la clé et l'opération retenue tiennent compte de l'opération.
+        boolean byOp = mode != op3;
+        int key = byOp ? (group << 16) | (mode << 8) | op3 : (group << 8) | mode;
+        int streamOp = byOp ? op3 : -1;
         int index = packet[4] & 0xFF;
         if (index != GloryFitProCommands.END) {
             Pending p = pending.get(key);
@@ -95,10 +111,10 @@ public final class GloryFitProReassembler {
             return null;
         }
         Pending p = pending.remove(key);
-        if (p == null) return new Message(group, mode, -1, true, 0, null, new byte[0]);
+        if (p == null) return new Message(group, mode, streamOp, true, 0, null, new byte[0]);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (byte[] part : p.parts.values()) out.write(part, 0, part.length);
         Boolean ok = packet.length >= 6 ? (packet[5] & 0xFF) == GloryFitProCommands.xor(p.frames) : null;
-        return new Message(group, mode, -1, true, p.parts.size(), ok, out.toByteArray());
+        return new Message(group, mode, streamOp, true, p.parts.size(), ok, out.toByteArray());
     }
 }

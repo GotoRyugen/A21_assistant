@@ -37,11 +37,13 @@ public class WatchActivity extends Activity implements WatchLink.Listener {
     private TextView details;
     private TextView journal;
     private EditText message;
+    private TextView healthDetails;
     private Button linkButton;
     private Button refreshButton;
     private Button timeButton;
     private Button ringButton;
     private Button sendButton;
+    private Button healthButton;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -115,6 +117,20 @@ public class WatchActivity extends Activity implements WatchLink.Listener {
         note.setPadding(0, dp(12), 0, 0);
         commands.addView(note);
         page.addView(commands, Ui.matchWrap(this, 14));
+
+        LinearLayout health = Ui.card(this);
+        health.addView(Ui.bold(this, "Santé", 18, Ui.TEXT));
+        healthDetails = Ui.text(this, "", 14, Ui.TEXT);
+        healthDetails.setPadding(0, dp(6), 0, 0);
+        health.addView(healthDetails);
+        healthButton = Ui.button(this, "Lire mes mesures (cœur, SpO₂, sommeil)", false);
+        healthButton.setOnClickListener(v -> link.syncHealth());
+        health.addView(healthButton, Ui.matchWrap(this, 12));
+        TextView healthNote = Ui.text(this, "A21 lit ce que la montre a enregistré : fréquence cardiaque, oxygène du sang, "
+                + "sommeil, pas. Rien n'est envoyé ailleurs. Porte la montre pour des chiffres justes.", 12, Ui.MUTED);
+        healthNote.setPadding(0, dp(12), 0, 0);
+        health.addView(healthNote);
+        page.addView(health, Ui.matchWrap(this, 14));
 
         LinearLayout journalCard = Ui.card(this);
         journalCard.addView(Ui.bold(this, "Ce que dit la montre", 18, Ui.TEXT));
@@ -201,8 +217,11 @@ public class WatchActivity extends Activity implements WatchLink.Listener {
         enable(timeButton, link.linked);
         enable(ringButton, link.linked);
         enable(sendButton, link.linked);
+        enable(healthButton, link.linked);
         ringButton.setText(link.ringing ? "Arrêter la sonnerie" : "Faire sonner la montre");
         details.setText(link.summary());
+        String health = link.healthSummary();
+        healthDetails.setText(health.isEmpty() ? "Touche « Lire mes mesures » pour récupérer ce que la montre enregistre." : health);
         journal.setText(link.journalText());
     }
 

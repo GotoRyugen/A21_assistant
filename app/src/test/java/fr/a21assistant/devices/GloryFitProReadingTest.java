@@ -153,6 +153,43 @@ public class GloryFitProReadingTest {
         assertEquals("groupe 0xEA · annonce · opération 0x01 · 02 11 22", reading.text);
     }
 
+    @Test public void suiteDeMesuresEnPlusieursPaquets() {
+        GloryFitProReassembler r = new GloryFitProReassembler();
+        // 01 c6 aa 01 : mode (aa) et opération (01) diffèrent → suite de mesures, pas réponse courte.
+        assertTrue(GloryFitProReassembler.isChunk(b(0x01, 0xC6, 0xAA, 0x01, 0x00)));
+        byte[] p0 = b(0x01, 0xC6, 0xAA, 0x01, 0x00, 0x11, 0x22, 0x33);
+        byte[] p1 = b(0x01, 0xC6, 0xAA, 0x01, 0x01, 0x44, 0x55);
+        assertNull(r.feed(p0));
+        assertNull(r.feed(p1));
+        int x = 0;
+        for (byte v : p0) x ^= v & 0xFF;
+        for (byte v : p1) x ^= v & 0xFF;
+        GloryFitProReassembler.Message m = r.feed(b(0x01, 0xC6, 0xAA, 0x01, 0xFD, x));
+        assertTrue(m.chunked);
+        assertEquals(0xC6, m.group);
+        assertEquals(0xAA, m.mode);
+        assertEquals(0x01, m.op);
+        assertEquals(2, m.chunks);
+        assertEquals(Boolean.TRUE, m.checksumOk);
+        assertArrayEquals(b(0x11, 0x22, 0x33, 0x44, 0x55), m.body());
+    }
+
+    @Test public void poussEeSpontaneeDeMesures() {
+        GloryFitProReassembler r = new GloryFitProReassembler();
+        // 01 c6 ac 01 : la montre pousse des mesures d'elle-même (mode ac).
+        assertTrue(GloryFitProReassembler.isChunk(b(0x01, 0xC6, 0xAC, 0x01, 0x00)));
+        assertNull(r.feed(b(0x01, 0xC6, 0xAC, 0x01, 0x00, 0x18, 0x80)));
+        GloryFitProReassembler.Message m = r.feed(b(0x01, 0xC6, 0xAC, 0x01, 0xFD, 0x00));
+        assertTrue(m.chunked);
+        assertEquals(0xAC, m.mode);
+        assertEquals(0x01, m.op);
+    }
+
+    @Test public void batterieNEstPasUneSuite() {
+        // 01 a4 aa 16 : réponse courte, à ne pas prendre pour une suite de mesures.
+        assertFalse(GloryFitProReassembler.isChunk(b(0x01, 0xA4, 0xAA, 0x16, 0x06)));
+    }
+
     @Test public void ceQuiNEstPasUneTrame() {
         GloryFitProReassembler r = new GloryFitProReassembler();
         assertFalse(GloryFitProReassembler.isFrame(null));

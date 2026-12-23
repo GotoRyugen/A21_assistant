@@ -114,6 +114,8 @@ Réglages › Appareils › « Ma montre : état et commandes ».
 | mise à l'heure | `01 a3 01 04 <secondes depuis 1970> 10 02 <fuseau> <minutes>` |
 | faire sonner la montre, arrêt seul après 5 s | `01 a5 ab 04 01 01`, puis `… 00` |
 | afficher un texte (notification) | réglage `01 b2 ab ab …`, puis `01 b0 ab ab …` en morceaux |
+| mesures de santé du jour | index `01 c5 aa 01 08 …`, puis `01 c6 aa 01 0a …` |
+| phases de sommeil | `01 c6 aa 04 08 …` |
 
 - Les commandes partent par le service `0x56FF`, caractéristique `0x34F1`, en écriture sans réponse.
   La montre répond sur `0x34F2`. A21 écoute aussi `0x35F2` (service `0x55FF`).
@@ -124,6 +126,11 @@ Réglages › Appareils › « Ma montre : état et commandes ».
 - Nombres : octet fort en premier. Textes : UTF-16, octet fort en premier.
 - A21 traduit aussi ce que la montre annonce d'elle-même : batterie, « chercher le téléphone »,
   boutons musique, déclencheur photo. Le reste s'affiche en hexadécimal.
+- Les mesures de santé (groupe `0xC6`) arrivent en plusieurs paquets. A21 les lit sur demande
+  (« Lire mes mesures ») : pas, calories, distance, fréquence cardiaque, SpO₂, tension, VFC par
+  minute, et les phases de sommeil. Le format des enregistrements vient des mêmes trois projets
+  publics ; les chiffres restent à confirmer en portant la BT12. A21 ne touche jamais aux services
+  de mise à jour du logiciel (`e49a…`), ne remet rien à zéro et ne change aucune identité.
 - A21 n'écrit que sur `0x34F1`. Les services de mise à jour du logiciel de la montre (`e49a…`)
   ne sont jamais touchés, et les commandes de remise à zéro ou de changement de nom, de numéro de
   série ou d'adresse ne sont pas dans le code.
@@ -149,6 +156,7 @@ rien n'a encore été essayé. Journal Android : `adb logcat -s A21Montre`.
 | `devices/GloryFitProCommands.java` | commandes GloryFit Pro (Java pur) |
 | `devices/GloryFitProReassembler.java` | rassemble les réponses en morceaux (Java pur) |
 | `devices/GloryFitProReading.java` | traduit les réponses de la montre (Java pur) |
+| `devices/GloryFitProHealth.java` | mesures de santé de la montre (Java pur) |
 | `devices/HeyCyanFrame.java` | réponses courtes des lunettes (Java pur) |
 | `devices/VendorFault.java`, `VendorGuard.java` | retiennent les erreurs du SDK des lunettes |
 | `GlassesLink.java`, `GlassesActivity.java` | liaison et écran des lunettes (SDK HeyCyan) |

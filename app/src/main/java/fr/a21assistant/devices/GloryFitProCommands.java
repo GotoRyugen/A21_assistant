@@ -44,7 +44,13 @@ public final class GloryFitProCommands {
     public static final int NOTIFICATION = 0xB0;
     public static final int NOTIFICATION_SETTINGS = 0xB2;
     public static final int DAY = 0xC3;
+    public static final int HISTORY_INDEX = 0xC5;
+    public static final int HISTORY = 0xC6;
     public static final int MUSIC = 0xE2;
+
+    /** Opérations du groupe HISTORY : mesures par minute, sommeil. */
+    public static final int OP_MINUTES = 0x01;
+    public static final int OP_SLEEP = 0x04;
 
     /** Opération « batterie » du groupe DEVICE. */
     public static final int OP_BATTERY = 0x16;
@@ -83,6 +89,40 @@ public final class GloryFitProCommands {
     /** Résumé du jour : pas, calories, distance. */
     public static byte[] daySummary() {
         return getAll(DAY);
+    }
+
+    /**
+     * Demande à la montre l'index de ses mesures par minute entre deux instants (secondes depuis
+     * 1970). À envoyer avant {@link #historyMinutes}, comme le fait l'appli d'origine.
+     */
+    public static byte[] historyIndex(long startSeconds, long endSeconds) {
+        return cat(bytes(START, HISTORY_INDEX, GET, OP_MINUTES, 0x08), be4(startSeconds), be4(endSeconds));
+    }
+
+    /** Demande les mesures par minute (pas, fréquence cardiaque, SpO₂, tension…) entre deux instants. */
+    public static byte[] historyMinutes(long startSeconds, long endSeconds) {
+        return cat(bytes(START, HISTORY, GET, OP_MINUTES, 0x0A), be4(startSeconds), be4(endSeconds), bytes(0x00, 0x00));
+    }
+
+    /** Demande l'historique de sommeil (phases) entre deux instants. */
+    public static byte[] historySleep(long startSeconds, long endSeconds) {
+        return cat(bytes(START, HISTORY, GET, OP_SLEEP, 0x08), be4(startSeconds), be4(endSeconds));
+    }
+
+    private static byte[] be4(long value) {
+        return new byte[]{(byte) (value >>> 24), (byte) (value >>> 16), (byte) (value >>> 8), (byte) value};
+    }
+
+    private static byte[] cat(byte[]... parts) {
+        int length = 0;
+        for (byte[] part : parts) length += part.length;
+        byte[] out = new byte[length];
+        int offset = 0;
+        for (byte[] part : parts) {
+            System.arraycopy(part, 0, out, offset, part.length);
+            offset += part.length;
+        }
+        return out;
     }
 
     /** Fait sonner ou vibrer la montre ; {@code false} l'arrête. */
