@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Le thème d'A21 : celui d'Android (Material sombre, sans barre), avec l'accent violet et le fond nuit de la
+  fenêtre Echos du PC. C'est lui qui teinte les interrupteurs, les curseurs et les poignées de sélection ;
+  le reste des couleurs est dans Ui.java.
+-->
+<resources>
+    <color name="a21_fond">#0A0912</color>
+    <color name="a21_accent">#A58CFF</color>
+
+    <style name="A21" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/a21_accent</item>
+        <item name="android:windowBackground">@color/a21_fond</item>
+        <item name="android:statusBarColor">@color/a21_fond</item>
+        <item name="android:navigationBarColor">@color/a21_fond</item>
+    </style>
+</resources>
