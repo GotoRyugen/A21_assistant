@@ -145,15 +145,20 @@ public class LinkService extends Service {
     }
 
     private String status() {
-        SharedPreferences p = prefs(this);
+        return statusLine(this);
+    }
+
+    /** « Montre reliée, 95 % · Lunettes en attente » : les appareils choisis, et où en est chacun. */
+    static String statusLine(Context context) {
+        SharedPreferences p = prefs(context);
         String watch = "";
         String glasses = "";
         if (!p.getString("watch_address", "").isEmpty()) {
-            WatchLink w = WatchLink.get(this);
+            WatchLink w = WatchLink.get(context);
             watch = LinkStatus.line("Montre", false, w.linked, w.waiting, w.connecting, w.battery);
         }
         if (!p.getString("glasses_address", "").isEmpty()) {
-            GlassesLink g = GlassesLink.get(this);
+            GlassesLink g = GlassesLink.get(context);
             glasses = LinkStatus.line("Lunettes", true, g.linked, g.waiting, g.connecting, g.battery);
         }
         return LinkStatus.join(watch, glasses);

@@ -198,8 +198,10 @@ A21 parle au PC par le **pont local d'Echos** (`F:\Echos\echos\pont.py`), sans r
 Écran : `EchosActivity` (onglet « Seraya » de l'accueil, ou Réglages › Appareils). Client :
 `EchosClient`. Rien de tout cela n'a encore tourné contre un vrai pont.
 
-L'accueil porte quatre onglets sous le titre : Montre (avec sa batterie quand elle est reliée),
-Mesures, Lunettes, Seraya.
+L'accueil porte quatre onglets de même largeur sous le titre : Montre, Mesures, Lunettes,
+Seraya. Montre et Lunettes passent au vert quand ils sont reliés ; une ligne, dessous, donne
+l'état et la batterie de chacun (depuis la 0.17.1 : avec la batterie dans les libellés, la
+rangée débordait de l'écran).
 
 ## Liaison gardée quand A21 est fermée (version 0.17.0)
 

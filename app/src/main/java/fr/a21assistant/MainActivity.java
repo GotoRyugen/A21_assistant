@@ -268,18 +268,27 @@ public class MainActivity extends Activity {
 
     private TextView watchTab;
     private TextView glassesTab;
+    private TextView devicesLine;
 
-    /** Les onglets Montre et Lunettes disent où en est la liaison, et la batterie quand elle est connue. */
+    private TextView tab(LinearLayout row, String label, Class<?> screen, boolean last) {
+        TextView t = Ui.chip(this, label, v -> startActivity(new Intent(this, screen)));
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        t.setPadding(dp(4), dp(9), dp(4), dp(9));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.rightMargin = last ? 0 : dp(8);
+        row.addView(t, lp);
+        return t;
+    }
+
+    /** Onglets Montre et Lunettes en vert quand ils sont reliés ; dessous, l'état et la batterie. */
     private void refreshTabs() {
-        if (watchTab == null || glassesTab == null) return;
-        WatchLink w = WatchLink.get(this);
-        watchTab.setText(w.linked ? (w.battery >= 0 ? "Montre · " + w.battery + " %" : "Montre · reliée")
-                : w.waiting ? "Montre · en attente" : w.connecting ? "Montre · connexion…" : "Montre");
-        watchTab.setTextColor(w.linked ? Ui.OK : Ui.TEXT);
-        GlassesLink g = GlassesLink.get(this);
-        glassesTab.setText(g.linked ? (g.battery >= 0 ? "Lunettes · " + g.battery + " %" : "Lunettes · reliées")
-                : g.connecting ? "Lunettes · connexion…" : g.waiting ? "Lunettes · en attente" : "Lunettes");
-        glassesTab.setTextColor(g.linked ? Ui.OK : Ui.TEXT);
+        if (watchTab == null || glassesTab == null || devicesLine == null) return;
+        watchTab.setTextColor(WatchLink.get(this).linked ? Ui.OK : Ui.TEXT);
+        glassesTab.setTextColor(GlassesLink.get(this).linked ? Ui.OK : Ui.TEXT);
+        String line = LinkService.statusLine(this);
+        devicesLine.setText(line);
+        devicesLine.setVisibility(line.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private View buildLayout() {
@@ -312,18 +321,18 @@ public class MainActivity extends Activity {
         root.addView(header);
 
         // Onglets : la montre, ses mesures, les lunettes, Echos et Seraya, à portée dès l'accueil.
-        HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
-        tabsScroll.setHorizontalScrollBarEnabled(false);
+        // Quatre onglets de même largeur, qui tiennent toujours à l'écran ; l'état des appareils
+        // est écrit dessous, pour que les libellés ne changent pas de taille.
         LinearLayout tabs = new LinearLayout(this);
-        tabs.setPadding(dp(16), 0, dp(8), dp(10));
-        watchTab = Ui.chip(this, "Montre", v -> startActivity(new Intent(this, WatchActivity.class)));
-        tabs.addView(watchTab);
-        tabs.addView(Ui.chip(this, "Mesures", v -> startActivity(new Intent(this, HealthActivity.class))));
-        glassesTab = Ui.chip(this, "Lunettes", v -> startActivity(new Intent(this, GlassesActivity.class)));
-        tabs.addView(glassesTab);
-        tabs.addView(Ui.chip(this, "Seraya", v -> startActivity(new Intent(this, EchosActivity.class))));
-        tabsScroll.addView(tabs);
-        root.addView(tabsScroll);
+        tabs.setPadding(dp(16), 0, dp(16), 0);
+        watchTab = tab(tabs, "Montre", WatchActivity.class, false);
+        tab(tabs, "Mesures", HealthActivity.class, false);
+        glassesTab = tab(tabs, "Lunettes", GlassesActivity.class, false);
+        tab(tabs, "Seraya", EchosActivity.class, true);
+        root.addView(tabs);
+        devicesLine = Ui.text(this, "", 12, Ui.MUTED);
+        devicesLine.setPadding(dp(18), dp(6), dp(16), dp(8));
+        root.addView(devicesLine);
 
         // Bandeau de progression (réglage automatique)
         banner = Ui.text(this, "", 13, Ui.ACCENT);
