@@ -1,7 +1,10 @@
 package fr.a21assistant;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.Button;
@@ -29,8 +32,10 @@ import fr.a21assistant.devices.HealthLog;
 public class HealthActivity extends Activity implements WatchLink.Listener {
     /** Lignes de détail affichées au plus : une journée entière ferait 1 440 lignes. */
     private static final int ROWS_MAX = 240;
+    private static final int PERMISSION_REQUEST = 24;
 
     private WatchLink link;
+    private String address = "";
     private TextView live;
     private TextView liveNote;
     private TextView totals;
@@ -76,7 +81,7 @@ public class HealthActivity extends Activity implements WatchLink.Listener {
         totals.setPadding(0, dp(6), 0, 0);
         totalsCard.addView(totals);
         readButton = Ui.button(this, "Lire les mesures de la montre", true);
-        readButton.setOnClickListener(v -> link.syncHealth());
+        readButton.setOnClickListener(v -> readOrLink());
         totalsCard.addView(readButton, Ui.matchWrap(this, 12));
         page.addView(totalsCard, Ui.matchWrap(this, 14));
 
@@ -119,10 +124,39 @@ public class HealthActivity extends Activity implements WatchLink.Listener {
 
     @Override protected void onResume() {
         super.onResume();
+        address = getSharedPreferences(DevicesActivity.PREFS, MODE_PRIVATE).getString("watch_address", "");
         link.setListener(this);
         render();
-        // Première visite avec la montre reliée : on lit sans attendre un appui.
+        readIfFirstTime();
+    }
+
+    /** Première visite avec la montre reliée : on lit sans attendre un appui. */
+    private void readIfFirstTime() {
         if (link.linked && link.healthReadAt == 0 && !link.healthReading) link.syncHealth();
+    }
+
+    /** Le bouton de la carte : relie la montre si elle ne l'est pas, sinon relit ses mesures. */
+    private void readOrLink() {
+        if (link.linked) {
+            link.syncHealth();
+            return;
+        }
+        if (link.connecting || address.isEmpty()) return;
+        if (Build.VERSION.SDK_INT >= 31
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN},
+                    PERMISSION_REQUEST);
+            return;
+        }
+        link.connect(address);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == PERMISSION_REQUEST
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+            link.connect(address);
+        }
     }
 
     @Override protected void onPause() {
@@ -132,6 +166,7 @@ public class HealthActivity extends Activity implements WatchLink.Listener {
 
     @Override public void onWatchChanged() {
         render();
+        readIfFirstTime();
     }
 
     private void render() {
@@ -146,7 +181,10 @@ public class HealthActivity extends Activity implements WatchLink.Listener {
             live.setText("—");
             liveNote.setText(link.linked
                     ? "La montre n'a pas encore poussé de fréquence cardiaque. Elle le fait d'elle-même, portée au poignet."
-                    : "La montre n'est pas reliée. Relie-la depuis l'écran Montre.");
+                    : link.connecting ? "Connexion à la montre…"
+                    : address.isEmpty() ? "Aucune montre choisie. Passe par Réglages › Appareils › « Chercher mes appareils »."
+                    : !link.lastProblem.isEmpty() ? link.lastProblem
+                    : "La montre n'est pas reliée.");
         }
 
         HealthLog.Stats stats = link.health.stats();
@@ -183,9 +221,11 @@ public class HealthActivity extends Activity implements WatchLink.Listener {
             sb.append("\n\nL'écart d'horloge de la montre n'est pas encore connu : les heures sont celles de la montre.");
         }
         totals.setText(sb.toString());
-        readButton.setEnabled(link.linked && !link.healthReading);
-        readButton.setAlpha(link.linked && !link.healthReading ? 1f : 0.45f);
-        readButton.setText(link.healthReading ? "Lecture en cours…"
+        boolean ready = link.linked ? !link.healthReading : !link.connecting && !address.isEmpty();
+        readButton.setEnabled(ready);
+        readButton.setAlpha(ready ? 1f : 0.45f);
+        readButton.setText(!link.linked ? (link.connecting ? "Connexion à la montre…" : "Relier la montre et lire ses mesures")
+                : link.healthReading ? "Lecture en cours…"
                 : link.healthReadAt == 0 ? "Lire les mesures de la montre" : "Relire les mesures de la montre");
 
         List<long[]> points = new ArrayList<>();

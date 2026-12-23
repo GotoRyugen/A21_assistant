@@ -312,6 +312,8 @@ public class MainActivity extends Activity {
         String[][] suggestions = {
                 {"Aide", "aide"}, {"Wi-Fi", "ouvre le Wi-Fi"}, {"Minuteur 5 min", "mets un minuteur de 5 minutes"},
                 {"Réveil 7h", "réveille-moi à 7h"}, {"Mes souvenirs", "que sais-tu"}, {"État", "est-ce que tu es prêt"}};
+        // Les mesures de la montre en premier : un écran, pas une demande à l'assistant.
+        chips.addView(Ui.chip(this, "Mes mesures", v -> startActivity(new Intent(this, HealthActivity.class))));
         for (String[] s : suggestions) chips.addView(Ui.chip(this, s[0], v -> submit(s[1], Origin.TEXTE_LOCAL)));
         chipsScroll.addView(chips);
         root.addView(chipsScroll);
