@@ -87,6 +87,10 @@ trame de 7 octets ; le SDK la lit jusqu'à l'octet 19 sans vérifier sa longueur
 - Chaque trame reçue des lunettes est notée telle quelle dans le journal Android
   (`trame f729 : bc …`), pour comprendre les réponses que le SDK ne reconnaît pas — par
   exemple celle de `02 04`, revenue avec le type 0 au lieu de 4.
+
+Relevé du 23/12 : à `02 04`, les M02S répondent `bc 41 01 00 ff 41 03`, un seul octet de données (03)
+au lieu du compte. Le SDK ne sait pas lire cette réponse ; la 0.12.0 l'affiche comme « code 3 »
+(`devices/HeyCyanFrame.java`). Le sens de ce code n'est pas établi.
 Journal Android : `adb logcat -s A21Lunettes`.
 
 Le fichier du SDK n'est pas dans ce dépôt. La chaîne de construction le télécharge depuis
@@ -96,19 +100,43 @@ le poser dans `app/libs/`.
 ### Montre OUKITEL BT12 (famille GloryFit Pro)
 
 La montre du projet s'annonce « BT12 », modèle interne « lark ». Elle ne parle pas Moyoung :
-ses services sont ceux de la famille GloryFit Pro (puce Actions ATS3085L), décrite par la
-demande de fusion n° 6401 de Gadgetbridge.
+ses services sont ceux de la famille GloryFit Pro (puce Actions ATS3085L).
 
-- commandes : service `0x55FF`, écriture `0x35F1`, notification `0x35F2` ;
-- données : service `0x56FF`, écriture `0x34F1`, notification `0x34F2` ;
-- trame : `01 | commande | mode | champ | longueur | valeur`, mode `aa` lire, `ab` écrire, `ac` rapport ;
-- fin d'une réponse en plusieurs paquets : `01 | commande | mode | fd | ou-exclusif`.
+Version 0.11 : A21 l'écoutait sans rien lui envoyer. Version 0.12.0 : A21 lui parle.
 
-Réglages › Appareils › « Ma montre » : A21 se relie, demande à recevoir les annonces de la montre
-et les affiche trame par trame (`devices/GloryFitProFrame.java`). Il ne lui envoie aucune commande :
-les numéros de commande ne sont pas dans le texte public lu ; ils sont dans le document
-`DM58-GloryFitPro-BLE-Protocol.md` joint à cette demande de fusion.
-Journal Android : `adb logcat -s A21Montre`.
+Réglages › Appareils › « Ma montre : état et commandes ».
+
+| Option | Trame envoyée |
+|---|---|
+| batterie | `01 a4 aa 16` |
+| fiche de la montre (modèle, versions, batterie) | `01 a4 aa aa` |
+| résumé du jour (pas, kcal, distance) | `01 c3 aa aa` |
+| mise à l'heure | `01 a3 01 04 <secondes depuis 1970> 10 02 <fuseau> <minutes>` |
+| faire sonner la montre, arrêt seul après 5 s | `01 a5 ab 04 01 01`, puis `… 00` |
+| afficher un texte (notification) | réglage `01 b2 ab ab …`, puis `01 b0 ab ab …` en morceaux |
+
+- Les commandes partent par le service `0x56FF`, caractéristique `0x34F1`, en écriture sans réponse.
+  La montre répond sur `0x34F2`. A21 écoute aussi `0x35F2` (service `0x55FF`).
+- Commande courte : `01 | groupe | mode | opération | longueur | valeur`, mode `aa` lire, `ab` écrire,
+  `ac` annonce venue de la montre.
+- Commande ou réponse longue : morceaux `01 | groupe | mode mode | numéro | données`, puis
+  `01 | groupe | mode mode | fd | ou-exclusif de tous les octets des morceaux`.
+- Nombres : octet fort en premier. Textes : UTF-16, octet fort en premier.
+- A21 traduit aussi ce que la montre annonce d'elle-même : batterie, « chercher le téléphone »,
+  boutons musique, déclencheur photo. Le reste s'affiche en hexadécimal.
+- A21 n'écrit que sur `0x34F1`. Les services de mise à jour du logiciel de la montre (`e49a…`)
+  ne sont jamais touchés, et les commandes de remise à zéro ou de changement de nom, de numéro de
+  série ou d'adresse ne sont pas dans le code.
+
+Sources des trames, trois projets publics qui se recoupent, sur des montres de la même famille
+(même puce, mêmes services, modèle interne « lark ») :
+
+- [tcsenpai/ht36](https://github.com/tcsenpai/ht36) (licence MIT) : trames essayées sur une HT36 ;
+- [kenyob/HT36-Smart-Watch](https://github.com/kenyob/HT36-Smart-Watch) (licence MIT), `docs/06` : carte du protocole ;
+- [rodgon/vwar-trex3](https://github.com/rodgon/vwar-trex3) : mêmes trames, essayées sur une DM58.
+
+Aucun code n'en est repris : seules les valeurs des octets viennent de là. Sur la BT12 elle-même,
+rien n'a encore été essayé. Journal Android : `adb logcat -s A21Montre`.
 
 ## Fichiers
 
@@ -118,16 +146,20 @@ Journal Android : `adb logcat -s A21Montre`.
 | `devices/DeviceRecognizer.java` | devine le genre d'un appareil (Java pur) |
 | `devices/DeviceSheet.java` | fiche de ce qui a été lu (Java pur) |
 | `devices/MoyoungFrame.java` | trame Moyoung version 2 (Java pur) |
-| `devices/GloryFitProFrame.java` | trame GloryFit Pro (Java pur) |
+| `devices/GloryFitProCommands.java` | commandes GloryFit Pro (Java pur) |
+| `devices/GloryFitProReassembler.java` | rassemble les réponses en morceaux (Java pur) |
+| `devices/GloryFitProReading.java` | traduit les réponses de la montre (Java pur) |
+| `devices/HeyCyanFrame.java` | réponses courtes des lunettes (Java pur) |
+| `devices/VendorFault.java`, `VendorGuard.java` | retiennent les erreurs du SDK des lunettes |
 | `GlassesLink.java`, `GlassesActivity.java` | liaison et écran des lunettes (SDK HeyCyan) |
-| `WatchActivity.java` | écran de la montre : écoute |
+| `WatchLink.java`, `WatchActivity.java` | liaison et écran de la montre |
 
 Le paquet `fr.a21assistant.devices` n'importe rien d'Android : il est testé sur une JVM normale.
 
 ## Suite prévue
 
-1. **Montre** : avec la liste des commandes GloryFit Pro, lire la batterie, mettre à l'heure,
-   envoyer une notification, puis les autres réglages.
+1. **Montre** : essayer les commandes de la 0.12.0 sur la BT12 ; puis les réveils, la météo,
+   « chercher le téléphone » et les boutons de la montre branchés sur l'assistant.
 2. **Lunettes** : récupérer les photos, vidéos et sons ; régler le volume ; brancher le bouton
    des lunettes sur l'assistant.
 3. **Seraya** : un mode « Echos local » vers le pont du PC, avec deux actions au catalogue,

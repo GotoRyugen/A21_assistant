@@ -29,6 +29,7 @@ import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.Locale;
 
+import fr.a21assistant.devices.HeyCyanFrame;
 import fr.a21assistant.devices.MoyoungFrame;
 import fr.a21assistant.devices.VendorFault;
 
@@ -81,6 +82,7 @@ final class GlassesLink {
     private boolean guardTrial;
     /** La dernière trame reçue des lunettes, telle quelle. */
     private String lastFrame = "";
+    private byte[] lastFrameBytes;
 
     boolean connecting;
     boolean linked;
@@ -137,6 +139,7 @@ final class GlassesLink {
             try {
                 byte[] value = intent.getByteArrayExtra(BleAction.EXTRA_VALUE);
                 String uuid = intent.getStringExtra(BleAction.EXTRA_CHARACTER_UUID);
+                lastFrameBytes = value == null ? null : value.clone();
                 lastFrame = MoyoungFrame.hex(value);
                 Log.i(TAG, "trame " + (uuid == null || uuid.length() < 8 ? "?" : uuid.substring(4, 8)) + " : " + lastFrame);
             } catch (Throwable t) {
@@ -403,8 +406,14 @@ final class GlassesLink {
             if (busy == 8) audioOn = true;
             note(what + " : les lunettes répondent « " + activity(busy) + " »");
         } else {
-            note(what + " : réponse non reconnue (type " + type + ", code " + code + ")"
-                    + (lastFrame.isEmpty() ? "" : " · trame " + lastFrame));
+            int shortCode = HeyCyanFrame.shortReply(lastFrameBytes, HeyCyanFrame.GLASSES_CONTROL);
+            if (shortCode >= 0) {
+                // Les M02S répondent ainsi au compte des médias : un octet, sans le compte.
+                note(what + " : les lunettes répondent par le code " + shortCode + ", sans autre donnée");
+            } else {
+                note(what + " : réponse non reconnue (type " + type + ", code " + code + ")"
+                        + (lastFrame.isEmpty() ? "" : " · trame " + lastFrame));
+            }
         }
         changed();
     }

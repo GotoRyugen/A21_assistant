@@ -53,7 +53,7 @@ public class SettingsActivity extends Activity {
         page.addView(relaySection(), Ui.matchWrap(this, 14));
         page.addView(otherSection(), Ui.matchWrap(this, 14));
 
-        TextView version = Ui.text(this, "A21 Assistant 0.11.1 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
+        TextView version = Ui.text(this, "A21 Assistant 0.12.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
         version.setGravity(Gravity.CENTER);
         page.addView(version, Ui.matchWrap(this, 20));
 
@@ -301,7 +301,7 @@ public class SettingsActivity extends Activity {
         Button glasses = Ui.button(this, "Mes lunettes : état et commandes", true);
         glasses.setOnClickListener(v -> startActivity(new Intent(this, GlassesActivity.class)));
         card.addView(glasses, Ui.matchWrap(this, 8));
-        Button watch = Ui.button(this, "Ma montre : écoute", false);
+        Button watch = Ui.button(this, "Ma montre : état et commandes", false);
         watch.setOnClickListener(v -> startActivity(new Intent(this, WatchActivity.class)));
         card.addView(watch, Ui.matchWrap(this, 8));
         card.addView(note("A21 se relie lui-même à la montre et aux lunettes, sans leur appli d'origine. "
