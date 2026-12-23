@@ -102,6 +102,9 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         visible = true;
+        WatchLink.get(this).setListener(this::refreshTabs);
+        GlassesLink.get(this).setListener(this::refreshTabs);
+        refreshTabs();
         core.reloadSettings();
         refreshBrain();
         core.localModel.setListener(this::onModelChange);
@@ -112,6 +115,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         visible = false;
+        WatchLink.get(this).setListener(null);
+        GlassesLink.get(this).setListener(null);
         core.localModel.setListener(null);
         main.removeCallbacks(relayLoop);
         super.onPause();
@@ -258,6 +263,22 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ interface
 
+    private TextView watchTab;
+    private TextView glassesTab;
+
+    /** Les onglets Montre et Lunettes disent où en est la liaison, et la batterie quand elle est connue. */
+    private void refreshTabs() {
+        if (watchTab == null || glassesTab == null) return;
+        WatchLink w = WatchLink.get(this);
+        watchTab.setText(w.linked ? (w.battery >= 0 ? "Montre · " + w.battery + " %" : "Montre · reliée")
+                : w.waiting ? "Montre · en attente" : w.connecting ? "Montre · connexion…" : "Montre");
+        watchTab.setTextColor(w.linked ? Ui.OK : Ui.TEXT);
+        GlassesLink g = GlassesLink.get(this);
+        glassesTab.setText(g.linked ? (g.battery >= 0 ? "Lunettes · " + g.battery + " %" : "Lunettes · reliées")
+                : g.connecting ? "Lunettes · connexion…" : g.waiting ? "Lunettes · en attente" : "Lunettes");
+        glassesTab.setTextColor(g.linked ? Ui.OK : Ui.TEXT);
+    }
+
     private View buildLayout() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -287,6 +308,20 @@ public class MainActivity extends Activity {
         header.addView(settings);
         root.addView(header);
 
+        // Onglets : la montre, ses mesures, les lunettes, Echos et Seraya, à portée dès l'accueil.
+        HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
+        tabsScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setPadding(dp(16), 0, dp(8), dp(10));
+        watchTab = Ui.chip(this, "Montre", v -> startActivity(new Intent(this, WatchActivity.class)));
+        tabs.addView(watchTab);
+        tabs.addView(Ui.chip(this, "Mesures", v -> startActivity(new Intent(this, HealthActivity.class))));
+        glassesTab = Ui.chip(this, "Lunettes", v -> startActivity(new Intent(this, GlassesActivity.class)));
+        tabs.addView(glassesTab);
+        tabs.addView(Ui.chip(this, "Seraya", v -> startActivity(new Intent(this, EchosActivity.class))));
+        tabsScroll.addView(tabs);
+        root.addView(tabsScroll);
+
         // Bandeau de progression (réglage automatique)
         banner = Ui.text(this, "", 13, Ui.ACCENT);
         banner.setBackground(Ui.outlined(this, 0xFF0F2A2A, Ui.ACCENT_DARK, 12));
@@ -314,8 +349,6 @@ public class MainActivity extends Activity {
         String[][] suggestions = {
                 {"Aide", "aide"}, {"Wi-Fi", "ouvre le Wi-Fi"}, {"Minuteur 5 min", "mets un minuteur de 5 minutes"},
                 {"Réveil 7h", "réveille-moi à 7h"}, {"Mes souvenirs", "que sais-tu"}, {"État", "est-ce que tu es prêt"}};
-        // Les mesures de la montre en premier : un écran, pas une demande à l'assistant.
-        chips.addView(Ui.chip(this, "Mes mesures", v -> startActivity(new Intent(this, HealthActivity.class))));
         for (String[] s : suggestions) chips.addView(Ui.chip(this, s[0], v -> submit(s[1], Origin.TEXTE_LOCAL)));
         chipsScroll.addView(chips);
         root.addView(chipsScroll);

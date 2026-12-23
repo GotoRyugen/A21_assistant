@@ -177,6 +177,30 @@ Limite : tout cela vit tant qu'A21 tourne. Si Android ferme l'appli en arrière-
 tombent, et reviennent à la prochaine ouverture. Les garder en permanence demanderait un service
 au premier plan, avec sa notification fixe : pas encore fait.
 
+## Echos et Seraya (version 0.16.0)
+
+A21 parle au PC par le **pont local d'Echos** (`F:\Echos\echos\pont.py`), sans rien y changer :
+
+- le pont n'écoute que sur le `127.0.0.1` du PC ; le téléphone l'atteint par le câble USB, quand
+  `Appairer.cmd` pose `adb reverse tcp:8791 tcp:8791`. A21 ne parle donc qu'à
+  `http://127.0.0.1:8791`, et `res/xml/network_security_config.xml` lui interdit toute autre
+  adresse en clair ;
+- appairage : le PC affiche un code à six chiffres, à usage unique ; le propriétaire le tape dans
+  A21, qui reçoit le jeton du pont (`/appairer?code=…`) et le range dans son stockage privé. Le
+  jeton n'est jamais journalisé ni affiché ;
+- « Demander à Echos » : `POST /api/ask {"text": …}`. Echos peut répondre et proposer ; confirmer
+  une action reste au clavier du PC, le pont ne le laisse pas passer ;
+- Seraya : `GET /api/seraya` (son journal, ses demandes en attente) et `POST /api/seraya
+  {"demande": …}`. Le service d'Echos sait le faire, mais la liste blanche du pont ne contient pas
+  encore ce chemin : tant qu'il n'y est pas, l'écran le dit (il lit `/diag`) au lieu d'essayer.
+  L'ajouter est une décision du propriétaire, sur le PC.
+
+Écran : `EchosActivity` (onglet « Seraya » de l'accueil, ou Réglages › Appareils). Client :
+`EchosClient`. Rien de tout cela n'a encore tourné contre un vrai pont.
+
+L'accueil porte quatre onglets sous le titre : Montre (avec sa batterie quand elle est reliée),
+Mesures, Lunettes, Seraya.
+
 ## Fichiers
 
 | Fichier | Rôle |
@@ -196,6 +220,7 @@ au premier plan, avec sa notification fixe : pas encore fait.
 | `GlassesLink.java`, `GlassesActivity.java` | liaison et écran des lunettes (SDK HeyCyan) |
 | `WatchLink.java`, `WatchActivity.java` | liaison et écran de la montre |
 | `DeviceAutoLink.java` | liaison automatique à l'ouverture d'A21 |
+| `EchosClient.java`, `EchosActivity.java` | pont local d'Echos : appairage, demande à Echos, Seraya |
 
 Le paquet `fr.a21assistant.devices` n'importe rien d'Android : il est testé sur une JVM normale.
 

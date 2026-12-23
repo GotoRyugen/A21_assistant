@@ -53,7 +53,7 @@ public class SettingsActivity extends Activity {
         page.addView(relaySection(), Ui.matchWrap(this, 14));
         page.addView(otherSection(), Ui.matchWrap(this, 14));
 
-        TextView version = Ui.text(this, "A21 Assistant 0.15.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
+        TextView version = Ui.text(this, "A21 Assistant 0.16.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
         version.setGravity(Gravity.CENTER);
         page.addView(version, Ui.matchWrap(this, 20));
 
@@ -307,6 +307,9 @@ public class SettingsActivity extends Activity {
         Button measures = Ui.button(this, "Mes mesures : cœur, pas, sommeil", false);
         measures.setOnClickListener(v -> startActivity(new Intent(this, HealthActivity.class)));
         card.addView(measures, Ui.matchWrap(this, 8));
+        Button echos = Ui.button(this, "Echos et Seraya : le pont vers le PC", false);
+        echos.setOnClickListener(v -> startActivity(new Intent(this, EchosActivity.class)));
+        card.addView(echos, Ui.matchWrap(this, 8));
         Switch auto = toggle("Relier automatiquement",
                 "À l'ouverture d'A21, et à chaque fois que la liaison tombe", DeviceAutoLink.enabled(this));
         auto.setOnCheckedChangeListener((b, on) -> DeviceAutoLink.setEnabled(this, on));

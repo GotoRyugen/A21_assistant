@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A21 ne parle en clair qu'à lui-même : le 127.0.0.1 du téléphone, que le câble USB renvoie
+  vers le pont local d'Echos sur le PC (adb reverse). Toute autre adresse exige le chiffrement.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>
