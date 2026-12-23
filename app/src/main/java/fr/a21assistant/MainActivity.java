@@ -78,6 +78,8 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         core = A21Core.get(this);
+        // La montre et les lunettes choisies se relient dès l'ouverture, sans passer par leurs écrans.
+        DeviceAutoLink.start(this);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);

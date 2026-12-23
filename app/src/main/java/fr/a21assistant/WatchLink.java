@@ -60,6 +60,8 @@ final class WatchLink {
     private static final long WRITE_WATCHDOG_MS = 1_500;
     private static final long MTU_WAIT_MS = 2_000;
     private static final long RING_MS = 5_000;
+    /** Délais avant de se remettre en attente de la montre, de plus en plus longs. */
+    private static final long[] RETRY_MS = {3_000, 10_000, 30_000, 60_000};
     private static final long INDEX_WAIT_MS = 1_500;
     private static final long HEALTH_WAIT_MS = 8_000;
     /** Nombre de trames de mesures demandées au plus en une lecture. */
@@ -113,10 +115,16 @@ final class WatchLink {
     private int notificationId;
     private long historyStart;
     private long historyEnd;
+    /** La montre est voulue reliée : A21 se relie de lui-même quand la liaison tombe. */
+    private boolean wanted;
+    private String wantedAddress = "";
+    private int retries;
     private boolean framesAsked;
 
     boolean connecting;
     boolean linked;
+    /** A21 attend que la montre revienne à portée pour se relier de lui-même. */
+    boolean waiting;
     boolean ringing;
     /** Pourcentage de batterie, -1 tant qu'il n'est pas connu. */
     int battery = -1;
@@ -157,27 +165,48 @@ final class WatchLink {
 
     // ------------------------------------------------------------------ liaison
 
+    /**
+     * Relie la montre, et la garde reliée : si la liaison tombe ou ne se fait pas, A21 attend que
+     * la montre revienne à portée et se relie de lui-même, jusqu'à {@link #disconnect()}.
+     */
     void connect(String address) {
         if (address == null || address.isEmpty() || linked || connecting) return;
+        wanted = true;
+        wantedAddress = address;
+        retries = 0;
+        open(false);
+    }
+
+    /**
+     * Ouvre la liaison. {@code background} : Android attend la montre sans limite de temps et se
+     * connecte dès qu'elle est à portée (connexion « automatique » du Bluetooth), au lieu d'un
+     * essai direct de vingt secondes.
+     */
+    private void open(boolean background) {
         BluetoothManager manager = (BluetoothManager) app.getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
         if (adapter == null || !adapter.isEnabled()) {
-            problem("Le Bluetooth est éteint. Allume-le, puis recommence.");
+            problem("Le Bluetooth est éteint. Allume-le : A21 reliera la montre.");
+            retryLater();
             return;
         }
         final int mine = ++session;
         connecting = true;
-        lastProblem = "";
+        waiting = background;
+        if (!background) lastProblem = "";
         resetLinkState();
-        note("connexion à la montre…");
+        note(background ? "en attente de la montre…" : "connexion à la montre…");
         try {
-            BluetoothDevice device = adapter.getRemoteDevice(address);
-            gatt = device.connectGatt(app, false, new Callback(mine), BluetoothDevice.TRANSPORT_LE);
+            BluetoothDevice device = adapter.getRemoteDevice(wantedAddress);
+            gatt = device.connectGatt(app, background, new Callback(mine), BluetoothDevice.TRANSPORT_LE);
         } catch (IllegalArgumentException | SecurityException e) {
+            // Adresse invalide ou autorisation retirée : insister ne servirait à rien.
+            wanted = false;
             close("Connexion impossible : " + e.getMessage());
             return;
         }
         changed();
+        if (background) return;
         main.postDelayed(() -> {
             if (mine == session && connecting && !linked) {
                 close("Pas de réponse de la montre. Allume-la et pose-la près du téléphone.");
@@ -185,7 +214,22 @@ final class WatchLink {
         }, LINK_TIMEOUT_MS);
     }
 
+    /** Programme un nouvel essai, de plus en plus espacé, tant que la montre est voulue reliée. */
+    private void retryLater() {
+        if (!wanted || wantedAddress.isEmpty()) return;
+        long delay = RETRY_MS[Math.min(retries, RETRY_MS.length - 1)];
+        retries++;
+        waiting = true;
+        final int mine = session;
+        main.postDelayed(() -> {
+            if (mine == session && wanted && !linked && !connecting) open(true);
+        }, delay);
+        changed();
+    }
+
     void disconnect() {
+        wanted = false;
+        waiting = false;
         if (linked && ringing) {
             // On laisse à l'arrêt de la sonnerie le temps de partir avant de couper.
             ringing = false;
@@ -224,7 +268,11 @@ final class WatchLink {
                 // Autorisation retirée entre-temps : Android a déjà coupé la liaison.
             }
         }
-        if (why != null) problem(why);
+        waiting = false;
+        if (why != null) {
+            problem(why);
+            retryLater();
+        }
     }
 
     private void resetLinkState() {
@@ -243,8 +291,9 @@ final class WatchLink {
     }
 
     private void problem(String text) {
+        // Pendant l'attente, le même problème revient à chaque essai : on ne le note qu'une fois.
+        if (!text.equals(lastProblem)) note(text);
         lastProblem = text;
-        note(text);
         changed();
     }
 
@@ -431,6 +480,9 @@ final class WatchLink {
     private void ready() {
         if (linked || gatt == null) return;
         connecting = false;
+        waiting = false;
+        retries = 0;
+        lastProblem = "";
         linked = true;
         note("montre reliée (" + subscribed + " canal ou canaux, morceaux de "
                 + GloryFitProCommands.sliceFor(mtu, watchMax) + " octets)");

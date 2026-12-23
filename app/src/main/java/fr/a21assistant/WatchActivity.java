@@ -166,7 +166,7 @@ public class WatchActivity extends Activity implements WatchLink.Listener {
     }
 
     private void toggleLink() {
-        if (link.linked || link.connecting) {
+        if (link.linked || link.connecting || link.waiting) {
             link.disconnect();
             return;
         }
@@ -201,6 +201,10 @@ public class WatchActivity extends Activity implements WatchLink.Listener {
         } else if (link.linked) {
             state.setText("Reliée : " + label + ".");
             state.setTextColor(Ui.OK);
+        } else if (link.waiting) {
+            state.setText("En attente de " + label + " : A21 la reliera dès qu'elle sera allumée et à portée."
+                    + (link.lastProblem.isEmpty() ? "" : "\n" + link.lastProblem));
+            state.setTextColor(Ui.ACCENT);
         } else if (link.connecting) {
             state.setText("Connexion à " + label + "…");
             state.setTextColor(Ui.ACCENT);
@@ -212,7 +216,9 @@ public class WatchActivity extends Activity implements WatchLink.Listener {
             state.setTextColor(Ui.MUTED);
         }
         enable(linkButton, chosen);
-        linkButton.setText(link.linked || link.connecting ? "Couper la liaison" : "Relier la montre");
+        linkButton.setText(link.linked ? "Couper la liaison"
+                : link.waiting ? "Ne plus attendre la montre"
+                : link.connecting ? "Annuler" : "Relier la montre");
         enable(refreshButton, link.linked);
         enable(timeButton, link.linked);
         enable(ringButton, link.linked);

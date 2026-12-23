@@ -60,6 +60,8 @@ final class GlassesLink {
     static final String TAG = "A21Lunettes";
     private static final int JOURNAL_MAX = 60;
     private static final long CONNECT_TIMEOUT_MS = 25_000;
+    /** Délais avant un nouvel essai de connexion, de plus en plus longs. */
+    private static final long[] RETRY_MS = {5_000, 20_000, 60_000, 120_000};
     /** Au-delà, la liaison est coupée : le SDK ne comprend visiblement pas ces lunettes. */
     private static final int VENDOR_FAULTS_MAX = 8;
     static final String GUARD_TRIAL_FLAG = "essai_garde";
@@ -79,6 +81,10 @@ final class GlassesLink {
     private boolean sdkReady;
     private int attempt;
     private int vendorFaults;
+    /** Les lunettes sont voulues reliées : A21 se relie de lui-même quand la liaison tombe. */
+    private boolean wanted;
+    private String wantedAddress = "";
+    private int retries;
     private boolean guardTrial;
     /** La dernière trame reçue des lunettes, telle quelle. */
     private String lastFrame = "";
@@ -86,6 +92,8 @@ final class GlassesLink {
 
     boolean connecting;
     boolean linked;
+    /** A21 attend de pouvoir se relier aux lunettes de lui-même. */
+    boolean waiting;
     /** Pourcentage de batterie, -1 tant qu'il n'est pas connu. */
     int battery = -1;
     boolean charging;
@@ -188,10 +196,12 @@ final class GlassesLink {
             main.post(() -> {
                 note(connected ? "liaison Bluetooth ouverte" : "liaison Bluetooth fermée");
                 if (!connected) {
+                    boolean was = linked || connecting;
                     linked = false;
                     connecting = false;
                     videoOn = false;
                     audioOn = false;
+                    if (was) retryLater();
                 }
                 changed();
             });
@@ -210,6 +220,8 @@ final class GlassesLink {
                 }
                 linked = true;
                 connecting = false;
+                waiting = false;
+                retries = 0;
                 note("lunettes reliées");
                 changed();
                 main.postDelayed(GlassesLink.this::refresh, 600);
@@ -263,8 +275,23 @@ final class GlassesLink {
 
     // ------------------------------------------------------------------ liaison
 
+    /**
+     * Relie les lunettes, et les garde reliées : si la liaison tombe ou ne se fait pas, A21
+     * réessaie de lui-même, de plus en plus rarement, jusqu'à {@link #disconnect()}.
+     */
     void connect(String address) {
-        if (address == null || address.isEmpty() || !init()) {
+        if (address == null || address.isEmpty() || linked || connecting) {
+            changed();
+            return;
+        }
+        wanted = true;
+        wantedAddress = address;
+        retries = 0;
+        open();
+    }
+
+    private void open() {
+        if (!init()) {
             changed();
             return;
         }
@@ -272,25 +299,41 @@ final class GlassesLink {
         connecting = true;
         linked = false;
         vendorFaults = 0;
-        note("connexion aux lunettes…");
+        note(retries == 0 ? "connexion aux lunettes…" : "nouvel essai de connexion aux lunettes…");
         try {
-            DeviceManager.getInstance().setDeviceAddress(address);
+            DeviceManager.getInstance().setDeviceAddress(wantedAddress);
             BleOperateManager.getInstance().setNeedConnect(true);
-            BleOperateManager.getInstance().connectDirectly(address);
+            BleOperateManager.getInstance().connectDirectly(wantedAddress);
         } catch (Throwable t) {
             connecting = false;
+            wanted = false;
             fail("connexion", t);
         }
         changed();
         main.postDelayed(() -> {
             if (mine != attempt || linked || !connecting) return;
             connecting = false;
-            note("pas de réponse : lunettes éteintes, trop loin, ou tenues par une autre appli");
+            if (retries == 0) note("pas de réponse : lunettes éteintes, trop loin, ou tenues par une autre appli");
+            retryLater();
             changed();
         }, CONNECT_TIMEOUT_MS);
     }
 
+    /** Programme un nouvel essai tant que les lunettes sont voulues reliées. */
+    private void retryLater() {
+        if (!wanted || wantedAddress.isEmpty()) return;
+        long delay = RETRY_MS[Math.min(retries, RETRY_MS.length - 1)];
+        retries++;
+        waiting = true;
+        final int mine = attempt;
+        main.postDelayed(() -> {
+            if (mine == attempt && wanted && !linked && !connecting) open();
+        }, delay);
+    }
+
     void disconnect() {
+        wanted = false;
+        waiting = false;
         attempt++;
         if (sdkReady) {
             try {

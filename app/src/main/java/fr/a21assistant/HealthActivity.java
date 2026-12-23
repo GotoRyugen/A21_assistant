@@ -141,7 +141,7 @@ public class HealthActivity extends Activity implements WatchLink.Listener {
             link.syncHealth();
             return;
         }
-        if (link.connecting || address.isEmpty()) return;
+        if (link.connecting || link.waiting || address.isEmpty()) return;
         if (Build.VERSION.SDK_INT >= 31
                 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN},
@@ -181,6 +181,7 @@ public class HealthActivity extends Activity implements WatchLink.Listener {
             live.setText("—");
             liveNote.setText(link.linked
                     ? "La montre n'a pas encore poussé de fréquence cardiaque. Elle le fait d'elle-même, portée au poignet."
+                    : link.waiting ? "En attente de la montre : A21 la reliera dès qu'elle sera allumée et à portée."
                     : link.connecting ? "Connexion à la montre…"
                     : address.isEmpty() ? "Aucune montre choisie. Passe par Réglages › Appareils › « Chercher mes appareils »."
                     : !link.lastProblem.isEmpty() ? link.lastProblem
@@ -221,10 +222,12 @@ public class HealthActivity extends Activity implements WatchLink.Listener {
             sb.append("\n\nL'écart d'horloge de la montre n'est pas encore connu : les heures sont celles de la montre.");
         }
         totals.setText(sb.toString());
-        boolean ready = link.linked ? !link.healthReading : !link.connecting && !address.isEmpty();
+        boolean ready = link.linked ? !link.healthReading : !link.connecting && !link.waiting && !address.isEmpty();
         readButton.setEnabled(ready);
         readButton.setAlpha(ready ? 1f : 0.45f);
-        readButton.setText(!link.linked ? (link.connecting ? "Connexion à la montre…" : "Relier la montre et lire ses mesures")
+        readButton.setText(!link.linked
+                ? (link.waiting ? "En attente de la montre…" : link.connecting ? "Connexion à la montre…"
+                        : "Relier la montre et lire ses mesures")
                 : link.healthReading ? "Lecture en cours…"
                 : link.healthReadAt == 0 ? "Lire les mesures de la montre" : "Relire les mesures de la montre");
 

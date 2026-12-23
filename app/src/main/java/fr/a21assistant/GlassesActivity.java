@@ -137,7 +137,7 @@ public class GlassesActivity extends Activity implements GlassesLink.Listener {
     }
 
     private void toggleLink() {
-        if (link.linked || link.connecting) {
+        if (link.linked || link.connecting || link.waiting) {
             link.disconnect();
             return;
         }
@@ -175,12 +175,18 @@ public class GlassesActivity extends Activity implements GlassesLink.Listener {
         } else if (link.connecting) {
             state.setText("Connexion à " + label + "…");
             state.setTextColor(Ui.ACCENT);
+        } else if (link.waiting) {
+            state.setText("En attente de " + label + " : A21 réessaie de lui-même. Lunettes éteintes, trop loin, "
+                    + "ou tenues par une autre appli.");
+            state.setTextColor(Ui.ACCENT);
         } else {
             state.setText("Pas reliées. Lunettes choisies : " + label + ".");
             state.setTextColor(Ui.MUTED);
         }
         enable(linkButton, chosen);
-        linkButton.setText(link.linked || link.connecting ? "Couper la liaison" : "Relier les lunettes");
+        linkButton.setText(link.linked ? "Couper la liaison"
+                : link.waiting && !link.connecting ? "Ne plus attendre les lunettes"
+                : link.connecting ? "Annuler" : "Relier les lunettes");
         enable(refreshButton, link.linked);
         enable(timeButton, link.linked);
         enable(photoButton, link.linked);

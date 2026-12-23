@@ -159,6 +159,24 @@ Sources des trames, trois projets publics qui se recoupent, sur des montres de l
 Aucun code n'en est repris : seules les valeurs des octets viennent de là. Sur la BT12 elle-même,
 rien n'a encore été essayé. Journal Android : `adb logcat -s A21Montre`.
 
+## Liaison automatique (version 0.15.0)
+
+Jusqu'à la 0.14, il fallait toucher « Relier » à chaque ouverture d'A21, pour la montre comme pour
+les lunettes. Depuis la 0.15.0 :
+
+- à l'ouverture d'A21, `DeviceAutoLink` relie la montre et les lunettes choisies, sans passer par
+  leurs écrans (réglage « Relier automatiquement », Réglages › Appareils, activé par défaut) ;
+- quand une liaison tombe ou ne se fait pas, A21 se remet en attente tout seul : pour la montre,
+  Android attend qu'elle revienne à portée (`connectGatt` en mode automatique) ; pour les lunettes,
+  A21 réessaie après 5 s, 20 s, 1 min, puis toutes les 2 min ;
+- « Couper la liaison » arrête ces essais jusqu'au prochain « Relier » ou à la prochaine ouverture ;
+- garde-fou : si A21 s'est arrêté pendant la liaison automatique précédente, la suivante est sautée
+  une fois, pour que l'appli reste ouvrable.
+
+Limite : tout cela vit tant qu'A21 tourne. Si Android ferme l'appli en arrière-plan, les liaisons
+tombent, et reviennent à la prochaine ouverture. Les garder en permanence demanderait un service
+au premier plan, avec sa notification fixe : pas encore fait.
+
 ## Fichiers
 
 | Fichier | Rôle |
@@ -177,6 +195,7 @@ rien n'a encore été essayé. Journal Android : `adb logcat -s A21Montre`.
 | `devices/VendorFault.java`, `VendorGuard.java` | retiennent les erreurs du SDK des lunettes |
 | `GlassesLink.java`, `GlassesActivity.java` | liaison et écran des lunettes (SDK HeyCyan) |
 | `WatchLink.java`, `WatchActivity.java` | liaison et écran de la montre |
+| `DeviceAutoLink.java` | liaison automatique à l'ouverture d'A21 |
 
 Le paquet `fr.a21assistant.devices` n'importe rien d'Android : il est testé sur une JVM normale.
 
