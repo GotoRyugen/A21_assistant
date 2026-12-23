@@ -106,6 +106,17 @@ public class HealthLogTest {
         assertEquals("08/12 13:22  SpO₂ 97 % · tension 118/76", rows.get(0));
     }
 
+    @Test public void neGardeQueLaDerniereSemaine() {
+        HealthLog log = new HealthLog();
+        long start = 1_800_000_000L - 1_800_000_000L % 60;
+        int extra = 90;
+        for (int i = 0; i < HealthLog.MAX_MINUTES + extra; i++) log.merge(walk(start + i * 60L, 1, 0, 0));
+        List<GloryFitProHealth.Minute> all = log.all();
+        assertEquals(HealthLog.MAX_MINUTES, all.size());
+        assertEquals(start + extra * 60L, all.get(0).epoch);
+        assertEquals(start + (HealthLog.MAX_MINUTES + extra - 1) * 60L, all.get(all.size() - 1).epoch);
+    }
+
     @Test public void journalVide() {
         HealthLog log = new HealthLog();
         log.merge((GloryFitProHealth.Minute) null);

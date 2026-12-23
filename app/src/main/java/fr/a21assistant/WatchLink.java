@@ -100,6 +100,7 @@ final class WatchLink {
     private final GloryFitProReassembler reassembler = new GloryFitProReassembler();
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.FRANCE);
     private Listener listener;
+    private Listener watcher;
 
     private BluetoothGatt gatt;
     private BluetoothGattCharacteristic writer;
@@ -161,6 +162,11 @@ final class WatchLink {
 
     void setListener(Listener listener) {
         this.listener = listener;
+    }
+
+    /** Un second écouteur, pour le service de liaison : les écrans gardent le premier. */
+    void setWatcher(Listener watcher) {
+        this.watcher = watcher;
     }
 
     // ------------------------------------------------------------------ liaison
@@ -555,6 +561,11 @@ final class WatchLink {
     // ------------------------------------------------------------------ commandes
 
     /** Relit la batterie, la fiche de la montre et le résumé du jour. */
+    /** La batterie seule : une trame, pour la relire de loin en loin sans réveiller le reste. */
+    void readBattery() {
+        send("batterie", GloryFitProCommands.battery());
+    }
+
     void refresh() {
         send("batterie", GloryFitProCommands.battery());
         send("fiche de la montre", GloryFitProCommands.deviceInfo());
@@ -799,6 +810,7 @@ final class WatchLink {
 
     private void changed() {
         if (listener != null) listener.onWatchChanged();
+        if (watcher != null) watcher.onWatchChanged();
     }
 
     private static UUID uuid16(int value) {

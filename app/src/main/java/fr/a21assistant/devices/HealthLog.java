@@ -37,6 +37,9 @@ public final class HealthLog {
         public long last;
     }
 
+    /** Sept jours, minute par minute. */
+    public static final int MAX_MINUTES = 7 * 24 * 60;
+
     private final TreeMap<Long, GloryFitProHealth.Minute> byMinute = new TreeMap<>();
 
     public int size() {
@@ -59,6 +62,8 @@ public final class HealthLog {
         GloryFitProHealth.Minute old = byMinute.get(key);
         if (old == null) {
             byMinute.put(key, m);
+            // Liaison gardée des jours durant : on ne garde que la dernière semaine.
+            while (byMinute.size() > MAX_MINUTES) byMinute.pollFirstEntry();
             return;
         }
         old.epoch = Math.max(old.epoch, m.epoch);

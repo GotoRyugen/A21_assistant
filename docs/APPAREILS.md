@@ -201,6 +201,24 @@ A21 parle au PC par le **pont local d'Echos** (`F:\Echos\echos\pont.py`), sans r
 L'accueil porte quatre onglets sous le titre : Montre (avec sa batterie quand elle est reliée),
 Mesures, Lunettes, Seraya.
 
+## Liaison gardée quand A21 est fermée (version 0.17.0)
+
+`LinkService` est un service « au premier plan » (type `connectedDevice`) : il garde A21 en vie
+quand on quitte l'appli, donc les liaisons avec lui. Android exige une notification permanente ;
+elle dit où en est chaque appareil (« Montre reliée, 95 % · Lunettes reliées, 100 % ») et
+rouvre A21 quand on la touche.
+
+- Il démarre quand A21 est à l'écran (`MainActivity.onResume`) : Android refuse ce démarrage à
+  une appli en arrière-plan. Il ne démarre pas tout seul au démarrage du téléphone.
+- Les liaisons restent tenues par `WatchLink` et `GlassesLink`, qui se relient seules sans
+  limite de temps ; le service ne fait que les écouter (second écouteur, `setWatcher`).
+- La batterie est relue toutes les trente minutes, pour que la notification reste juste.
+- Si Android arrête A21 malgré tout, il relance le service, mais Android 12 et après lui
+  refusent alors le premier plan (sauf si A21 est retiré de l'optimisation de la batterie) : le
+  service s'arrête proprement, et reprend à la prochaine ouverture d'A21.
+- Réglage : Réglages › Appareils › « Garder la liaison quand A21 est fermée », activé par défaut.
+- Le journal des mesures ne garde que les sept derniers jours (`HealthLog.MAX_MINUTES`).
+
 ## Fichiers
 
 | Fichier | Rôle |
@@ -220,6 +238,7 @@ Mesures, Lunettes, Seraya.
 | `GlassesLink.java`, `GlassesActivity.java` | liaison et écran des lunettes (SDK HeyCyan) |
 | `WatchLink.java`, `WatchActivity.java` | liaison et écran de la montre |
 | `DeviceAutoLink.java` | liaison automatique à l'ouverture d'A21 |
+| `LinkService.java`, `devices/LinkStatus.java` | liaison gardée quand A21 est fermée, et sa notification |
 | `EchosClient.java`, `EchosActivity.java` | pont local d'Echos : appairage, demande à Echos, Seraya |
 
 Le paquet `fr.a21assistant.devices` n'importe rien d'Android : il est testé sur une JVM normale.

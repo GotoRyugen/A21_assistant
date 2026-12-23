@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- Garder la montre et les lunettes reliées quand A21 n'est plus à l'écran (LinkService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Le SDK des lunettes déclare le droit de répondre aux appels : A21 ne s'en sert pas, on le retire. -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" tools:node="remove" />
     <!-- tools:replace / tools:remove : le SDK des lunettes déclare allowBackup="true" et
@@ -70,6 +72,11 @@
             android:exported="false"
             android:label="Echos et Seraya"
             android:windowSoftInputMode="adjustResize" />
+
+        <service
+            android:name=".LinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <service
             android:name=".A21AccessibilityService"

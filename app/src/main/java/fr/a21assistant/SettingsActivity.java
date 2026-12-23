@@ -53,7 +53,7 @@ public class SettingsActivity extends Activity {
         page.addView(relaySection(), Ui.matchWrap(this, 14));
         page.addView(otherSection(), Ui.matchWrap(this, 14));
 
-        TextView version = Ui.text(this, "A21 Assistant 0.16.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
+        TextView version = Ui.text(this, "A21 Assistant 0.17.0 · Qwen 3.5 dans le téléphone, sans serveur", 12, Ui.MUTED);
         version.setGravity(Gravity.CENTER);
         page.addView(version, Ui.matchWrap(this, 20));
 
@@ -314,6 +314,10 @@ public class SettingsActivity extends Activity {
                 "À l'ouverture d'A21, et à chaque fois que la liaison tombe", DeviceAutoLink.enabled(this));
         auto.setOnCheckedChangeListener((b, on) -> DeviceAutoLink.setEnabled(this, on));
         card.addView(auto, Ui.matchWrap(this, 10));
+        Switch keep = toggle("Garder la liaison quand A21 est fermée",
+                "Une notification permanente l'indique : Android l'exige", LinkService.enabled(this));
+        keep.setOnCheckedChangeListener((b, on) -> LinkService.setEnabled(this, on));
+        card.addView(keep, Ui.matchWrap(this, 6));
         card.addView(note("A21 se relie lui-même à la montre et aux lunettes, sans leur appli d'origine. "
                 + "Lunettes : état, photo, vidéo, audio. Montre : batterie, pas du jour, mesures de santé "
                 + "(cœur, SpO₂, sommeil), mise à l'heure, sonnerie, texte affiché."));

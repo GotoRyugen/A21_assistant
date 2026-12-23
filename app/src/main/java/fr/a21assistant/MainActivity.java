@@ -105,6 +105,9 @@ public class MainActivity extends Activity {
         WatchLink.get(this).setListener(this::refreshTabs);
         GlassesLink.get(this).setListener(this::refreshTabs);
         refreshTabs();
+        // A21 est à l'écran : c'est le moment où Android accepte de démarrer le service qui
+        // gardera la montre et les lunettes reliées une fois l'appli quittée.
+        LinkService.start(this);
         core.reloadSettings();
         refreshBrain();
         core.localModel.setListener(this::onModelChange);

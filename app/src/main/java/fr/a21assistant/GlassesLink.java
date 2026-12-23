@@ -78,6 +78,7 @@ final class GlassesLink {
     private final ArrayDeque<String> journal = new ArrayDeque<>();
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.FRANCE);
     private Listener listener;
+    private Listener watcher;
     private boolean sdkReady;
     private int attempt;
     private int vendorFaults;
@@ -113,6 +114,11 @@ final class GlassesLink {
 
     void setListener(Listener listener) {
         this.listener = listener;
+    }
+
+    /** Un second écouteur, pour le service de liaison : les écrans gardent le premier. */
+    void setWatcher(Listener watcher) {
+        this.watcher = watcher;
     }
 
     // ------------------------------------------------------------------ SDK
@@ -354,7 +360,8 @@ final class GlassesLink {
     // ------------------------------------------------------------------ état
 
     /** Relit batterie, versions et médias en attente, une demande après l'autre. */
-    void refresh() {
+    /** La batterie seule, pour la relire de loin en loin sans rien demander d'autre aux lunettes. */
+    void readBattery() {
         if (!linked) return;
         run("batterie", () -> {
             LargeDataHandler.getInstance().addBatteryCallBack("a21", (cmd, r) -> main.post(() -> {
@@ -366,6 +373,11 @@ final class GlassesLink {
             }));
             LargeDataHandler.getInstance().syncBattery();
         });
+    }
+
+    void refresh() {
+        if (!linked) return;
+        readBattery();
         main.postDelayed(() -> run("versions", () -> LargeDataHandler.getInstance().syncDeviceInfo((cmd, r) -> main.post(() -> {
             if (r == null) return;
             firmware = text(r.getFirmwareVersion());
@@ -499,6 +511,7 @@ final class GlassesLink {
 
     private void changed() {
         if (listener != null) listener.onGlassesChanged();
+        if (watcher != null) watcher.onGlassesChanged();
     }
 
     private static String text(String s) {
