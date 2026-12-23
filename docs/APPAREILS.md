@@ -179,10 +179,12 @@ au premier plan, avec sa notification fixe : pas encore fait.
 
 ## Echos et Seraya, par le câble ou par internet (version 0.18.0)
 
-Quatre onglets, les mêmes sur chaque écran principal (`Tabs`) : **A21** (l'assistant du téléphone),
-**Echos** et **Seraya** (le PC, par le pont) et **Appareils** (`DevicesHubActivity`). Echos et Seraya
-portent les noms et les teintes des onglets de la fenêtre Echos du PC, et l'appli a pris sa palette
-(`Ui`, reprise de `echos/verre_hud.py`) : fond nuit, cartes, accent violet, rose pour Seraya.
+Trois onglets, les mêmes sur chaque écran principal (`Tabs`) : **A21** (l'assistant du téléphone, avec
+la montre et les lunettes : trois tuiles Montre / Mesures / Lunettes sous les onglets, depuis la 0.18.2),
+puis **Echos** et **Seraya** (le PC, par le pont). Echos et Seraya portent les noms et les teintes des
+onglets de la fenêtre Echos du PC, et l'appli a pris sa palette (`Ui` et le thème `A21`, repris de
+`echos/verre_hud.py`) : fond nuit, cartes, accent violet, rose pour Seraya. La recherche d'appareils
+et les réglages de liaison restent dans Réglages › Appareils.
 
 - **Echos** (`EchosActivity`) : le fil du téléphone avec l'Echos du PC (`/api/conversation?session=tinyechos`)
   et une saisie (`/api/ask`). Les tours signés par Seraya s'affichent sous son nom.
@@ -263,7 +265,7 @@ rouvre A21 quand on la touche.
 | `DeviceAutoLink.java` | liaison automatique à l'ouverture d'A21 |
 | `LinkService.java`, `devices/LinkStatus.java` | liaison gardée quand A21 est fermée, et sa notification |
 | `EchosClient.java`, `BridgeScreen.java`, `devices/BridgeAddress.java` | pont d'Echos : les deux voies, l'appairage, la carte de liaison |
-| `Tabs.java`, `EchosActivity.java`, `SerayaActivity.java`, `DevicesHubActivity.java` | les onglets A21 / Echos / Seraya / Appareils |
+| `Tabs.java`, `EchosActivity.java`, `SerayaActivity.java` | les onglets A21 / Echos / Seraya |
 
 Le paquet `fr.a21assistant.devices` n'importe rien d'Android : il est testé sur une JVM normale.
 

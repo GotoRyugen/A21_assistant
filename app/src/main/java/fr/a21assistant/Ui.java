@@ -164,6 +164,26 @@ final class Ui {
         return e;
     }
 
+    /**
+     * Tuile cliquable, de même largeur que ses voisines de rangée : un titre et, dessous, une ligne d'état.
+     * Rend la ligne d'état, que l'écran met à jour.
+     */
+    static TextView tile(Context c, LinearLayout row, String title, boolean last, View.OnClickListener l) {
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), outlined(c, SURFACE, BORDER, 14), null));
+        box.setPadding(dp(c, 12), dp(c, 8), dp(c, 8), dp(c, 9));
+        box.setOnClickListener(l);
+        box.addView(bold(c, title, 14, TEXT));
+        TextView state = text(c, "", 12, MUTED);
+        state.setSingleLine(true);
+        box.addView(state);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.rightMargin = last ? 0 : dp(c, 8);
+        row.addView(box, lp);
+        return state;
+    }
+
     /** Petit badge coloré (risque, état). */
     static TextView badge(Context c, String label, int color) {
         TextView t = bold(c, label, 12, color);

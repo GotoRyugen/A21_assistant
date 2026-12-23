@@ -15,11 +15,16 @@ public final class LinkStatus {
      */
     public static String line(String name, boolean plural, boolean linked, boolean waiting,
                               boolean connecting, int battery) {
+        return name + (!linked && !waiting && connecting ? " : " : " ") + state(plural, linked, waiting, connecting, battery);
+    }
+
+    /** L'état seul, sans le nom : « reliée, 95 % », « en attente », « connexion… », « non reliées ». */
+    public static String state(boolean plural, boolean linked, boolean waiting, boolean connecting, int battery) {
         String e = plural ? "es" : "e";
-        if (linked) return name + " reli\u00e9" + e + (battery >= 0 && battery <= 100 ? ", " + battery + " %" : "");
-        if (waiting) return name + " en attente";
-        if (connecting) return name + " : connexion\u2026";
-        return name + " non reli\u00e9" + e;
+        if (linked) return "reli\u00e9" + e + (battery >= 0 && battery <= 100 ? ", " + battery + " %" : "");
+        if (waiting) return "en attente";
+        if (connecting) return "connexion\u2026";
+        return "non reli\u00e9" + e;
     }
 
     /** Les lignes non vides, séparées par un point médian. */

@@ -5,18 +5,17 @@ import android.content.Intent;
 import android.widget.LinearLayout;
 
 /**
- * Les quatre onglets d'A21, les mêmes sur chaque écran principal : A21 (l'assistant du téléphone), Echos et
- * Seraya (le PC, par le pont) et Appareils (la montre, les lunettes). Echos et Seraya portent les mêmes noms
- * et les mêmes teintes que les onglets de la fenêtre Echos du PC.
+ * Les trois onglets d'A21, les mêmes sur chaque écran principal : A21 (l'assistant du téléphone, avec la montre
+ * et les lunettes) puis Echos et Seraya (le PC, par le pont), qui portent les mêmes noms et les mêmes teintes
+ * que les onglets de la fenêtre Echos du PC.
  */
 final class Tabs {
     static final int A21 = 0;
     static final int ECHOS = 1;
     static final int SERAYA = 2;
-    static final int DEVICES = 3;
 
-    private static final String[] LABELS = {"A21", "Echos", "Seraya", "Appareils"};
-    private static final int[] TINTS = {Ui.ACCENT, Ui.ACCENT, Ui.ROSE, Ui.ACCENT};
+    private static final String[] LABELS = {"A21", "Echos", "Seraya"};
+    private static final int[] TINTS = {Ui.ACCENT, Ui.ACCENT, Ui.ROSE};
 
     private Tabs() {
     }
@@ -30,8 +29,7 @@ final class Tabs {
         if (target == current) return;
         boolean home = activity instanceof MainActivity;
         if (target != A21) {
-            Class<?> screen = target == ECHOS ? EchosActivity.class
-                    : target == SERAYA ? SerayaActivity.class : DevicesHubActivity.class;
+            Class<?> screen = target == ECHOS ? EchosActivity.class : SerayaActivity.class;
             activity.startActivity(new Intent(activity, screen));
         }
         if (!home) activity.finish();

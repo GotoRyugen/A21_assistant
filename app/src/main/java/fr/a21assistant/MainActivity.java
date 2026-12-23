@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import fr.a21assistant.devices.LinkStatus;
 import fr.a21assistant.engine.ActionRequest;
 import fr.a21assistant.engine.ActionSpec;
 import fr.a21assistant.engine.EngineResponse;
@@ -266,18 +267,25 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ interface
 
-    private TextView devicesLine;
+    private TextView watchState;
+    private TextView healthState;
+    private TextView glassesState;
 
-    /** Sous les onglets : l'état et la batterie de la montre et des lunettes, en vert quand tout est relié. */
+    /** Les trois tuiles de l'accueil : où en sont la montre et les lunettes, et la dernière fréquence cardiaque reçue. */
     private void refreshTabs() {
-        if (devicesLine == null) return;
-        String line = LinkService.statusLine(this);
+        if (watchState == null || healthState == null || glassesState == null) return;
         android.content.SharedPreferences p = getSharedPreferences(DevicesActivity.PREFS, MODE_PRIVATE);
-        boolean watchOk = p.getString("watch_address", "").isEmpty() || WatchLink.get(this).linked;
-        boolean glassesOk = p.getString("glasses_address", "").isEmpty() || GlassesLink.get(this).linked;
-        devicesLine.setText(line);
-        devicesLine.setTextColor(watchOk && glassesOk ? Ui.OK : Ui.MUTED);
-        devicesLine.setVisibility(line.isEmpty() ? View.GONE : View.VISIBLE);
+        WatchLink w = WatchLink.get(this);
+        boolean hasWatch = !p.getString("watch_address", "").isEmpty();
+        watchState.setText(hasWatch ? LinkStatus.state(false, w.linked, w.waiting, w.connecting, w.battery) : "à choisir");
+        watchState.setTextColor(hasWatch && w.linked ? Ui.OK : Ui.MUTED);
+        boolean fresh = w.linked && w.liveHeart > 0 && System.currentTimeMillis() - w.liveHeartAt < 5 * 60_000L;
+        healthState.setText(fresh ? w.liveHeart + " bpm" : "cœur, pas, sommeil");
+        healthState.setTextColor(fresh ? Ui.ROSE : Ui.MUTED);
+        GlassesLink g = GlassesLink.get(this);
+        boolean hasGlasses = !p.getString("glasses_address", "").isEmpty();
+        glassesState.setText(hasGlasses ? LinkStatus.state(true, g.linked, g.waiting, g.connecting, g.battery) : "à choisir");
+        glassesState.setTextColor(hasGlasses && g.linked ? Ui.OK : Ui.MUTED);
     }
 
     private View buildLayout() {
@@ -309,17 +317,20 @@ public class MainActivity extends Activity {
         header.addView(settings);
         root.addView(header);
 
-        // Les quatre onglets d'A21, les mêmes sur chaque écran : A21 (ici), Echos et Seraya (le PC), Appareils.
-        // Dessous, l'état de la montre et des lunettes ; le toucher ouvre l'onglet Appareils.
+        // Les trois onglets d'A21, les mêmes sur chaque écran : A21 (ici), Echos et Seraya (le PC).
         LinearLayout tabs = new LinearLayout(this);
         tabs.setPadding(dp(16), 0, dp(16), 0);
         tabs.addView(Tabs.bar(this, Tabs.A21), new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         root.addView(tabs);
-        devicesLine = Ui.text(this, "", 12, Ui.MUTED);
-        devicesLine.setPadding(dp(20), dp(8), dp(16), dp(8));
-        devicesLine.setOnClickListener(v -> startActivity(new Intent(this, DevicesHubActivity.class)));
-        root.addView(devicesLine);
+        // La montre et les lunettes vivent dans l'onglet A21 : trois tuiles, chacune avec son état, qui ouvrent
+        // leur écran. La recherche d'appareils et les réglages de liaison restent dans Réglages › Appareils.
+        LinearLayout devices = new LinearLayout(this);
+        devices.setPadding(dp(16), dp(10), dp(16), dp(8));
+        watchState = Ui.tile(this, devices, "Montre", false, v -> startActivity(new Intent(this, WatchActivity.class)));
+        healthState = Ui.tile(this, devices, "Mesures", false, v -> startActivity(new Intent(this, HealthActivity.class)));
+        glassesState = Ui.tile(this, devices, "Lunettes", true, v -> startActivity(new Intent(this, GlassesActivity.class)));
+        root.addView(devices);
 
         // Bandeau de progression (réglage automatique)
         banner = Ui.text(this, "", 13, Ui.ACCENT);

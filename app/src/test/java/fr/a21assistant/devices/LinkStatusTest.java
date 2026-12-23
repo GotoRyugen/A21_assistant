@@ -25,6 +25,14 @@ public class LinkStatusTest {
         assertEquals("Montre non reli\u00e9e", LinkStatus.line("Montre", false, false, false, false, -1));
     }
 
+    @Test public void stateAloneForTheHomeTiles() {
+        assertEquals("reli\u00e9e, 95 %", LinkStatus.state(false, true, false, false, 95));
+        assertEquals("reli\u00e9es", LinkStatus.state(true, true, false, false, -1));
+        assertEquals("en attente", LinkStatus.state(true, false, true, true, 80));
+        assertEquals("connexion\u2026", LinkStatus.state(false, false, false, true, -1));
+        assertEquals("non reli\u00e9es", LinkStatus.state(true, false, false, false, -1));
+    }
+
     @Test public void joinSkipsEmptyLines() {
         assertEquals("a \u00b7 b", LinkStatus.join("a", "b"));
         assertEquals("a", LinkStatus.join("a", ""));
