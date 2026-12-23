@@ -99,9 +99,14 @@ public final class GloryFitProCommands {
         return cat(bytes(START, HISTORY_INDEX, GET, OP_MINUTES, 0x08), be4(startSeconds), be4(endSeconds));
     }
 
-    /** Demande les mesures par minute (pas, fréquence cardiaque, SpO₂, tension…) entre deux instants. */
-    public static byte[] historyMinutes(long startSeconds, long endSeconds) {
-        return cat(bytes(START, HISTORY, GET, OP_MINUTES, 0x0A), be4(startSeconds), be4(endSeconds), bytes(0x00, 0x00));
+    /**
+     * Demande les mesures par minute (pas, fréquence cardiaque, SpO₂, tension…) entre deux instants.
+     * La montre range ses mesures par trames numérotées (une par jour sur la BT12) ; la réponse à
+     * {@link #historyIndex} dit jusqu'à quel numéro aller.
+     */
+    public static byte[] historyMinutes(long startSeconds, long endSeconds, int frame) {
+        return cat(bytes(START, HISTORY, GET, OP_MINUTES, 0x0A), be4(startSeconds), be4(endSeconds),
+                bytes(frame >>> 8, frame));
     }
 
     /** Demande l'historique de sommeil (phases) entre deux instants. */

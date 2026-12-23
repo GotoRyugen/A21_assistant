@@ -18,7 +18,9 @@ import java.util.Locale;
  * désignent un champ, lu dans l'ordre croissant. La plupart des champs tiennent sur un octet ;
  * quelques-uns sur deux (distance, tension, humeur, VFC, glycémie).
  *
- * Rien n'est encore vérifié sur la BT12 : les chiffres sont à confirmer en portant la montre.
+ * Vérifié le 23/12 sur une BT12 : les totaux de pas, de calories et de distance, et les valeurs de
+ * fréquence cardiaque, se relisent à la main dans les trames reçues. Le sommeil, le SpO₂, la
+ * tension et la VFC n'ont pas encore été vus sur cette montre.
  */
 public final class GloryFitProHealth {
     /** Une mesure à un instant donné. -1 = champ absent. */
@@ -94,22 +96,64 @@ public final class GloryFitProHealth {
             }
             Minute m = new Minute();
             m.epoch = start + (long) offset * 60;
-            boolean truncated = false;
-            for (int bit = 1; bit <= 0x1F; bit++) {
-                if (bit % 8 == 0) continue;
-                if ((mask[0] & (1L << (bit - 1))) == 0) continue;
-                int size = bit == 17 ? 2 : oneByte(bit) ? 1 : 2;
-                if (i + size > body.length) {
-                    truncated = true;
-                    break;
-                }
-                assign(m, bit, body, i);
-                i += size;
-            }
-            if (m.epoch >= 1_600_000_000L && m.epoch < 2_000_000_000L) out.add(m);
-            if (truncated) break;
+            int next = readFields(body, i, mask[0], m);
+            if (plausible(m.epoch)) out.add(m);
+            if (next < 0) break;
+            i = next;
         }
         return out;
+    }
+
+    /**
+     * Lit une mesure que la montre pousse d'elle-même (01 c6 ac 01) : c'est l'enregistrement de la
+     * minute en cours, avec son heure propre.
+     *
+     *   longueur (1 octet) | instant (4 octets) | masque de champs | champs présents
+     *
+     * Rend null si ces octets ne se lisent pas ainsi.
+     */
+    public static Minute decodeLive(byte[] body) {
+        if (body == null || body.length < 6) return null;
+        int length = body[0] & 0xFF;
+        if (length < 5 || 1 + length > body.length) return null;
+        long[] mask = readMask(body, 5);
+        if (mask == null) return null;
+        int i = 5 + (int) mask[1];
+        if (mask[2] == 1) {
+            long[] more = readMask(body, i);
+            if (more == null) return null;
+            i += (int) more[1];
+        }
+        Minute m = new Minute();
+        m.epoch = u32(body, 1);
+        if (!plausible(m.epoch)) return null;
+        readFields(body, i, mask[0], m);
+        return m;
+    }
+
+    /** La fréquence cardiaque d'une mesure : la moyenne ou l'instantanée si elle existe, sinon celle de repos. */
+    public static int heartRateOf(Minute m) {
+        return m.heartRate > 0 ? m.heartRate : m.heartRateRest > 0 ? m.heartRateRest : -1;
+    }
+
+    /**
+     * Lit les champs annoncés par le masque à partir de {@code i}. Rend la position qui suit,
+     * ou -1 si les octets manquent (ce qui a pu être lu reste dans {@code m}).
+     */
+    private static int readFields(byte[] body, int i, long mask, Minute m) {
+        for (int bit = 1; bit <= 0x1F; bit++) {
+            if (bit % 8 == 0) continue;
+            if ((mask & (1L << (bit - 1))) == 0) continue;
+            int size = bit == 17 ? 2 : oneByte(bit) ? 1 : 2;
+            if (i + size > body.length) return -1;
+            assign(m, bit, body, i);
+            i += size;
+        }
+        return i;
+    }
+
+    private static boolean plausible(long epoch) {
+        return epoch >= 1_600_000_000L && epoch < 2_000_000_000L;
     }
 
     /**
@@ -147,7 +191,7 @@ public final class GloryFitProHealth {
             if (m.steps > 0) steps += m.steps;
             if (m.calories > 0) calories += m.calories;
             if (m.distanceMeters > 0) distance += m.distanceMeters;
-            int hr = m.heartRate > 0 ? m.heartRate : m.heartRateRest;
+            int hr = heartRateOf(m);
             if (hr > 0) {
                 hrMin = Math.min(hrMin, hr);
                 hrMax = Math.max(hrMax, hr);

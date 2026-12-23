@@ -185,6 +185,46 @@ public class GloryFitProReadingTest {
         assertEquals(0x01, m.op);
     }
 
+    /** Le sommeil numérote ses morceaux sur deux octets et finit par « fd fd ». */
+    @Test public void sommeilEnPlusieursPaquets() {
+        GloryFitProReassembler r = new GloryFitProReassembler();
+        byte[] p0 = b(0x01, 0xC6, 0xAA, 0x04, 0x00, 0x00, 0x11, 0x22);
+        byte[] p1 = b(0x01, 0xC6, 0xAA, 0x04, 0x00, 0x01, 0x33);
+        assertNull(r.feed(p0));
+        assertNull(r.feed(p1));
+        int x = 0;
+        for (byte v : p0) x ^= v & 0xFF;
+        for (byte v : p1) x ^= v & 0xFF;
+        GloryFitProReassembler.Message m = r.feed(b(0x01, 0xC6, 0xAA, 0x04, 0xFD, 0xFD, x));
+        assertTrue(m.chunked);
+        assertEquals(0x04, m.op);
+        assertEquals(2, m.chunks);
+        assertEquals(Boolean.TRUE, m.checksumOk);
+        assertArrayEquals(b(0x11, 0x22, 0x33), m.body());
+    }
+
+    /** Réponse vue sur la BT12 quand elle n'a aucun sommeil : la fin seule. */
+    @Test public void sommeilAbsent() {
+        GloryFitProReassembler r = new GloryFitProReassembler();
+        GloryFitProReassembler.Message m = r.feed(b(0x01, 0xC6, 0xAA, 0x04, 0xFD, 0xFD, 0x00));
+        assertNotNull(m);
+        assertTrue(m.chunked);
+        assertEquals(0, m.chunks);
+        assertEquals(0, m.body().length);
+        assertTrue(GloryFitProHealth.decodeSleep(m.body()).isEmpty());
+    }
+
+    /** L'index des mesures est une réponse courte : 01 c5 aa 01 | longueur | dernière trame. */
+    @Test public void indexDesMesures() {
+        GloryFitProReassembler r = new GloryFitProReassembler();
+        assertFalse(GloryFitProReassembler.isChunk(b(0x01, 0xC5, 0xAA, 0x01, 0x01, 0x02)));
+        GloryFitProReassembler.Message m = r.feed(b(0x01, 0xC5, 0xAA, 0x01, 0x01, 0x02));
+        assertFalse(m.chunked);
+        assertEquals(0xC5, m.group);
+        assertEquals(0x01, m.op);
+        assertArrayEquals(b(0x01, 0x02), m.body());
+    }
+
     @Test public void batterieNEstPasUneSuite() {
         // 01 a4 aa 16 : réponse courte, à ne pas prendre pour une suite de mesures.
         assertFalse(GloryFitProReassembler.isChunk(b(0x01, 0xA4, 0xAA, 0x16, 0x06)));

@@ -22,7 +22,7 @@ import fr.a21assistant.devices.GloryFitProCommands;
  * Montre : état et commandes de la montre GloryFit Pro choisie dans « Chercher mes appareils ».
  *
  * Relier, lire l'état (batterie, logiciel, pas du jour), mettre à l'heure, faire sonner la montre,
- * lui envoyer un texte. Chaque commande part d'un bouton : A21 n'envoie rien de lui-même, sauf
+ * lui envoyer un texte, voir ses mesures de santé (écran HealthActivity). Chaque commande part d'un bouton : A21 n'envoie rien de lui-même, sauf
  * la lecture de l'état à la liaison. Le travail est fait par WatchLink ; cet écran l'affiche.
  */
 public class WatchActivity extends Activity implements WatchLink.Listener {
@@ -123,11 +123,11 @@ public class WatchActivity extends Activity implements WatchLink.Listener {
         healthDetails = Ui.text(this, "", 14, Ui.TEXT);
         healthDetails.setPadding(0, dp(6), 0, 0);
         health.addView(healthDetails);
-        healthButton = Ui.button(this, "Lire mes mesures (cœur, SpO₂, sommeil)", false);
-        healthButton.setOnClickListener(v -> link.syncHealth());
+        healthButton = Ui.button(this, "Voir mes mesures", true);
+        healthButton.setOnClickListener(v -> startActivity(new Intent(this, HealthActivity.class)));
         health.addView(healthButton, Ui.matchWrap(this, 12));
-        TextView healthNote = Ui.text(this, "A21 lit ce que la montre a enregistré : fréquence cardiaque, oxygène du sang, "
-                + "sommeil, pas. Rien n'est envoyé ailleurs. Porte la montre pour des chiffres justes.", 12, Ui.MUTED);
+        TextView healthNote = Ui.text(this, "Fréquence cardiaque en direct, courbe, détail minute par minute, sommeil. "
+                + "A21 lit ce que la montre a enregistré ; rien n'est envoyé ailleurs.", 12, Ui.MUTED);
         healthNote.setPadding(0, dp(12), 0, 0);
         health.addView(healthNote);
         page.addView(health, Ui.matchWrap(this, 14));
@@ -217,11 +217,9 @@ public class WatchActivity extends Activity implements WatchLink.Listener {
         enable(timeButton, link.linked);
         enable(ringButton, link.linked);
         enable(sendButton, link.linked);
-        enable(healthButton, link.linked);
         ringButton.setText(link.ringing ? "Arrêter la sonnerie" : "Faire sonner la montre");
         details.setText(link.summary());
-        String health = link.healthSummary();
-        healthDetails.setText(health.isEmpty() ? "Touche « Lire mes mesures » pour récupérer ce que la montre enregistre." : health);
+        healthDetails.setText(link.healthSummary());
         journal.setText(link.journalText());
     }
 

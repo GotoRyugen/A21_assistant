@@ -59,6 +59,11 @@
             android:exported="false"
             android:label="Montre A21" />
 
+        <activity
+            android:name=".HealthActivity"
+            android:exported="false"
+            android:label="Mesures A21" />
+
         <service
             android:name=".A21AccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"

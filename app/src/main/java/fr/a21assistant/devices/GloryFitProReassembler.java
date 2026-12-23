@@ -97,15 +97,20 @@ public final class GloryFitProReassembler {
         boolean byOp = mode != op3;
         int key = byOp ? (group << 16) | (mode << 8) | op3 : (group << 8) | mode;
         int streamOp = byOp ? op3 : -1;
-        int index = packet[4] & 0xFF;
-        if (index != GloryFitProCommands.END) {
+        // Le sommeil numérote ses morceaux sur deux octets et finit par « fd fd ».
+        boolean wide = byOp && op3 == GloryFitProCommands.OP_SLEEP;
+        if (wide && packet.length < 6) return null;
+        int header = wide ? 6 : 5;
+        int index = wide ? ((packet[4] & 0xFF) << 8) | (packet[5] & 0xFF) : packet[4] & 0xFF;
+        boolean last = wide ? index == 0xFDFD : index == GloryFitProCommands.END;
+        if (!last) {
             Pending p = pending.get(key);
             if (p == null) {
                 p = new Pending();
                 pending.put(key, p);
             }
             if (!p.parts.containsKey(index)) {
-                p.parts.put(index, Arrays.copyOfRange(packet, 5, packet.length));
+                p.parts.put(index, Arrays.copyOfRange(packet, header, packet.length));
                 p.frames.add(packet.clone());
             }
             return null;
@@ -114,7 +119,7 @@ public final class GloryFitProReassembler {
         if (p == null) return new Message(group, mode, streamOp, true, 0, null, new byte[0]);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (byte[] part : p.parts.values()) out.write(part, 0, part.length);
-        Boolean ok = packet.length >= 6 ? (packet[5] & 0xFF) == GloryFitProCommands.xor(p.frames) : null;
+        Boolean ok = packet.length > header ? (packet[header] & 0xFF) == GloryFitProCommands.xor(p.frames) : null;
         return new Message(group, mode, streamOp, true, p.parts.size(), ok, out.toByteArray());
     }
 }

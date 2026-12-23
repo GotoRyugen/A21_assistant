@@ -30,6 +30,7 @@ import fr.a21assistant.devices.GloryFitProCommands;
 import fr.a21assistant.devices.GloryFitProHealth;
 import fr.a21assistant.devices.GloryFitProReading;
 import fr.a21assistant.devices.GloryFitProReassembler;
+import fr.a21assistant.devices.HealthLog;
 import fr.a21assistant.devices.MoyoungFrame;
 
 /**
@@ -59,6 +60,10 @@ final class WatchLink {
     private static final long WRITE_WATCHDOG_MS = 1_500;
     private static final long MTU_WAIT_MS = 2_000;
     private static final long RING_MS = 5_000;
+    private static final long INDEX_WAIT_MS = 1_500;
+    private static final long HEALTH_WAIT_MS = 8_000;
+    /** Nombre de trames de mesures demandées au plus en une lecture. */
+    private static final int FRAMES_MAX = 8;
 
     private static final UUID FRAME_SERVICE = uuid16(0x56FF);
     private static final UUID FRAME_WRITE = uuid16(0x34F1);
@@ -106,6 +111,9 @@ final class WatchLink {
     private long currentGap;
     private boolean notificationsOn;
     private int notificationId;
+    private long historyStart;
+    private long historyEnd;
+    private boolean framesAsked;
 
     boolean connecting;
     boolean linked;
@@ -119,10 +127,23 @@ final class WatchLink {
     int steps = -1;
     int calories = -1;
     int distanceMeters = -1;
-    /** Résumé des dernières mesures lues (cœur, SpO₂…) ; vide tant que rien n'a été lu. */
-    String healthLine = "";
-    /** Résumé du dernier sommeil lu ; vide tant que rien n'a été lu. */
-    String sleepLine = "";
+    /** Les mesures lues sur la montre et celles qu'elle pousse, minute par minute. Jamais écrites sur disque. */
+    final HealthLog health = new HealthLog();
+    /** Les phases de sommeil de la dernière lecture ; null tant qu'aucune lecture n'a répondu. */
+    List<GloryFitProHealth.Sleep> sleep;
+    /** Dernière fréquence cardiaque poussée par la montre, -1 tant qu'il n'y en a pas. */
+    int liveHeart = -1;
+    /** Heure du téléphone (millisecondes) à l'arrivée de cette fréquence. */
+    long liveHeartAt;
+    /** Heure du téléphone (millisecondes) de la dernière lecture des mesures ; 0 = jamais. */
+    long healthReadAt;
+    /** Une lecture des mesures est en cours. */
+    boolean healthReading;
+    /**
+     * Écart, en secondes, entre l'horloge de la montre et celle du téléphone (à ajouter aux heures
+     * de la montre). Mesuré sur ce qu'elle pousse ; Long.MIN_VALUE tant qu'il n'est pas connu.
+     */
+    long clockSkew = Long.MIN_VALUE;
     /** Pourquoi la dernière liaison s'est arrêtée ; vide quand tout va bien. */
     String lastProblem = "";
 
@@ -214,6 +235,8 @@ final class WatchLink {
         writing = false;
         writeTicket++;
         notificationsOn = false;
+        healthReading = false;
+        framesAsked = false;
         toSubscribe.clear();
         out.clear();
         reassembler.reset();
@@ -522,13 +545,40 @@ final class WatchLink {
         send("texte pour la montre", GloryFitProCommands.notification("A21", title, body.trim(), notificationId, slice));
     }
 
-    /** Lit ce que la montre enregistre : mesures du jour (cœur, SpO₂…) et sommeil des 7 derniers jours. */
+    /**
+     * Lit ce que la montre enregistre : ses mesures par minute (cœur, SpO₂, pas…) et le sommeil
+     * des sept derniers jours. La fenêtre déborde d'un demi-jour de chaque côté, parce que
+     * l'horloge de la montre peut être décalée de plusieurs heures.
+     */
     void syncHealth() {
+        if (!linked) return;
         long now = System.currentTimeMillis() / 1000;
-        long dayStart = now - 24 * 3600;
-        send("index des mesures", GloryFitProCommands.historyIndex(dayStart, now));
-        send("mesures du jour", GloryFitProCommands.historyMinutes(dayStart, now));
-        send("sommeil (7 jours)", GloryFitProCommands.historySleep(now - 7 * 24 * 3600, now));
+        historyStart = now - 36 * 3600;
+        historyEnd = now + 14 * 3600;
+        healthReading = true;
+        framesAsked = false;
+        send("index des mesures", GloryFitProCommands.historyIndex(historyStart, historyEnd));
+        send("sommeil (7 jours)", GloryFitProCommands.historySleep(now - 7 * 24 * 3600, historyEnd));
+        final int mine = session;
+        // Si la montre ne donne pas son index, on demande quand même la première trame.
+        main.postDelayed(() -> {
+            if (mine == session && !framesAsked) askFrames(0);
+        }, INDEX_WAIT_MS);
+        main.postDelayed(() -> {
+            if (mine != session || !healthReading) return;
+            healthReading = false;
+            changed();
+        }, HEALTH_WAIT_MS);
+    }
+
+    /** Demande les trames de mesures 0 à {@code last} (bornées : une trame par jour sur la BT12). */
+    private void askFrames(int last) {
+        if (framesAsked || !linked) return;
+        framesAsked = true;
+        int top = Math.max(0, Math.min(last, FRAMES_MAX - 1));
+        for (int frame = 0; frame <= top; frame++) {
+            send("mesures, trame " + frame, GloryFitProCommands.historyMinutes(historyStart, historyEnd, frame));
+        }
     }
 
     // ------------------------------------------------------------------ réception
@@ -547,6 +597,17 @@ final class WatchLink {
             heardHistory(message);
             return;
         }
+        if (message.group == GloryFitProCommands.HISTORY_INDEX && !message.chunked
+                && message.mode == GloryFitProCommands.GET && message.op == GloryFitProCommands.OP_MINUTES) {
+            // 01 c5 aa 01 | longueur | numéro de la dernière trame
+            byte[] body = message.body();
+            int last = 0;
+            for (int i = 1; i < body.length && i <= 2; i++) last = (last << 8) | (body[i] & 0xFF);
+            note("la montre range ses mesures en " + (last + 1) + " trame(s) au plus");
+            askFrames(last);
+            changed();
+            return;
+        }
         GloryFitProReading reading = GloryFitProReading.of(message);
         if (reading.battery >= 0) {
             battery = reading.battery;
@@ -562,34 +623,61 @@ final class WatchLink {
         changed();
     }
 
-    /** Une suite de mesures du groupe 0xC6, demandée par A21 (pas une poussée spontanée). */
+    /** Une suite de mesures du groupe 0xC6 : réponse à une lecture, ou poussée spontanée de la montre. */
     private void heardHistory(GloryFitProReassembler.Message message) {
         if (message.mode != GloryFitProCommands.GET) {
-            // La montre pousse des mesures d'elle-même : on le note sans décoder (format différent).
-            note("la montre a poussé des mesures (" + message.chunks + " paquet(s))");
-            changed();
+            heardLive(message);
             return;
         }
         if (message.op == GloryFitProCommands.OP_SLEEP) {
-            List<GloryFitProHealth.Sleep> phases = GloryFitProHealth.decodeSleep(message.body());
-            if (phases.isEmpty()) {
-                sleepLine = "aucun sommeil enregistré sur la période";
-            } else {
-                int total = 0;
-                int deep = 0;
-                for (GloryFitProHealth.Sleep s : phases) {
-                    if (s.stage != 4) total += s.minutes;
-                    if (s.stage == 1) deep += s.minutes;
-                }
-                sleepLine = phases.size() + " phase(s) · " + heuresMinutes(total) + " dont " + heuresMinutes(deep) + " de profond";
-            }
-            note("sommeil : " + sleepLine);
+            sleep = GloryFitProHealth.decodeSleep(message.body());
+            note("sommeil : " + sleepSummary());
         } else {
             List<GloryFitProHealth.Minute> minutes = GloryFitProHealth.decodeMinutes(message.body());
-            healthLine = GloryFitProHealth.summarize(minutes);
-            note("mesures : " + healthLine);
+            health.merge(minutes);
+            healthReadAt = System.currentTimeMillis();
+            healthReading = false;
+            // Le journal ne garde que le compte : les valeurs s'affichent dans l'écran Mesures.
+            note("mesures : " + minutes.size() + " minute(s) reçue(s), " + health.size() + " en tout"
+                    + (Boolean.FALSE.equals(message.checksumOk) ? " · contrôle faux : lecture peut-être incomplète" : ""));
         }
         changed();
+    }
+
+    /** La montre pousse la minute en cours : on la range, et on mesure l'écart de son horloge. */
+    private void heardLive(GloryFitProReassembler.Message message) {
+        if (message.op != GloryFitProCommands.OP_MINUTES) return;
+        GloryFitProHealth.Minute minute = GloryFitProHealth.decodeLive(message.body());
+        if (minute == null) return;
+        long nowMs = System.currentTimeMillis();
+        long raw = nowMs / 1000 - minute.epoch;
+        long rounded = Math.round(raw / 900.0) * 900;
+        // L'écart est un nombre rond de quarts d'heure (un fuseau) ; sinon ce n'est pas une mesure fraîche.
+        if (Math.abs(raw - rounded) <= 120) clockSkew = rounded;
+        health.merge(minute);
+        int heart = GloryFitProHealth.heartRateOf(minute);
+        if (heart >= 30 && heart <= 220) {
+            liveHeart = heart;
+            liveHeartAt = nowMs;
+        }
+        changed();
+    }
+
+    /** L'écart d'horloge à appliquer aux heures de la montre ; 0 tant qu'il n'est pas connu. */
+    long skewOrZero() {
+        return clockSkew == Long.MIN_VALUE ? 0 : clockSkew;
+    }
+
+    String sleepSummary() {
+        if (sleep == null) return "pas encore lu";
+        if (sleep.isEmpty()) return "aucun sommeil enregistré sur sept jours";
+        int total = 0;
+        int deep = 0;
+        for (GloryFitProHealth.Sleep s : sleep) {
+            if (s.stage >= 1 && s.stage <= 3) total += s.minutes;
+            if (s.stage == 1) deep += s.minutes;
+        }
+        return sleep.size() + " phase(s) · " + heuresMinutes(total) + " dont " + heuresMinutes(deep) + " de profond";
     }
 
     // ------------------------------------------------------------------ écran
@@ -610,13 +698,24 @@ final class WatchLink {
         return sb.toString();
     }
 
-    /** Les mesures de santé lues, pour la carte « Santé » ; vide tant que rien n'a été lu. */
+    /** Les mesures de santé en quelques lignes, pour la carte « Santé ». */
     String healthSummary() {
-        if (healthLine.isEmpty() && sleepLine.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
-        sb.append("Mesures : ").append(healthLine.isEmpty() ? "pas encore lues" : healthLine);
-        sb.append("\nSommeil : ").append(sleepLine.isEmpty() ? "pas encore lu" : sleepLine);
-        sb.append("\nChiffres à confirmer en portant la montre.");
+        sb.append("En direct : ");
+        if (liveHeart < 0) sb.append("la montre n'a pas encore poussé de fréquence cardiaque");
+        else sb.append("cœur ").append(liveHeart).append(" à ").append(clock.format(new Date(liveHeartAt)));
+        HealthLog.Stats stats = health.stats();
+        sb.append("\nLues : ");
+        if (stats.count == 0) sb.append(healthReadAt == 0 ? "pas encore" : "aucune mesure dans la montre");
+        else {
+            sb.append(stats.count).append(" minute(s)");
+            if (stats.heartMeasures > 0) {
+                sb.append(" · cœur de ").append(stats.heartMin).append(" à ").append(stats.heartMax)
+                        .append(", moyenne ").append(stats.heartAverage);
+            }
+            if (stats.steps > 0) sb.append(" · ").append(stats.steps).append(" pas");
+        }
+        sb.append("\nSommeil : ").append(sleepSummary());
         return sb.toString();
     }
 

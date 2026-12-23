@@ -120,6 +120,63 @@ public class GloryFitProHealthTest {
         assertEquals("léger", phases.get(1).stageLabel());
     }
 
+    /** Les trois formes de mesure poussée vues sur une BT12 (valeurs inventées). */
+    @Test public void mesuresPousseesEnDirect() {
+        // une seule fréquence (bit 4) : longueur 6 = instant (4) + masque (1) + valeur (1)
+        ByteArrayOutputStream one = new ByteArrayOutputStream();
+        one.write(6);
+        u32(one, START);
+        one.write(0x08);
+        one.write(61);
+        GloryFitProHealth.Minute a = GloryFitProHealth.decodeLive(one.toByteArray());
+        assertNotNull(a);
+        assertEquals(START, a.epoch);
+        assertEquals(61, a.heartRateRest);
+        assertEquals(61, GloryFitProHealth.heartRateOf(a));
+
+        // repos, maximum, minimum, moyenne (bits 4, 5, 6 et 12) : masque b8 08
+        ByteArrayOutputStream four = new ByteArrayOutputStream();
+        four.write(10);
+        u32(four, START + 3);
+        four.write(0xB8);
+        four.write(0x08);
+        four.write(62);
+        four.write(66);
+        four.write(60);
+        four.write(63);
+        GloryFitProHealth.Minute bb = GloryFitProHealth.decodeLive(four.toByteArray());
+        assertNotNull(bb);
+        assertEquals(62, bb.heartRateRest);
+        assertEquals(66, bb.heartRateMax);
+        assertEquals(60, bb.heartRateMin);
+        assertEquals(63, bb.heartRate);
+        assertEquals(63, GloryFitProHealth.heartRateOf(bb));
+
+        // pas, calories, distance (bits 1, 2, 3) : masque 07
+        ByteArrayOutputStream walk = new ByteArrayOutputStream();
+        walk.write(9);
+        u32(walk, START + 40);
+        walk.write(0x07);
+        walk.write(15);
+        walk.write(1);
+        u16(walk, 12);
+        GloryFitProHealth.Minute c = GloryFitProHealth.decodeLive(walk.toByteArray());
+        assertNotNull(c);
+        assertEquals(15, c.steps);
+        assertEquals(1, c.calories);
+        assertEquals(12, c.distanceMeters);
+        assertEquals(-1, GloryFitProHealth.heartRateOf(c));
+    }
+
+    @Test public void mesurePousseeIllisible() {
+        assertNull(GloryFitProHealth.decodeLive(null));
+        assertNull(GloryFitProHealth.decodeLive(b(0x06, 0x00, 0x00)));
+        // longueur annoncée plus grande que ce qui est arrivé
+        assertNull(GloryFitProHealth.decodeLive(b(0x20, 0x69, 0x36, 0x00, 0x00, 0x08, 0x40)));
+        // instant hors de la fenêtre plausible
+        assertNull(GloryFitProHealth.decodeLive(b(0x06, 0x00, 0x00, 0x00, 0x01, 0x08, 0x40)));
+    }
+
     @Test public void sommeilVide() {
         assertTrue(GloryFitProHealth.decodeSleep(null).isEmpty());
         assertTrue(GloryFitProHealth.decodeSleep(b(0x00, 0x00, 0x00)).isEmpty());

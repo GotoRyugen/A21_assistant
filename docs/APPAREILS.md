@@ -126,14 +126,28 @@ Réglages › Appareils › « Ma montre : état et commandes ».
 - Nombres : octet fort en premier. Textes : UTF-16, octet fort en premier.
 - A21 traduit aussi ce que la montre annonce d'elle-même : batterie, « chercher le téléphone »,
   boutons musique, déclencheur photo. Le reste s'affiche en hexadécimal.
-- Les mesures de santé (groupe `0xC6`) arrivent en plusieurs paquets. A21 les lit sur demande
-  (« Lire mes mesures ») : pas, calories, distance, fréquence cardiaque, SpO₂, tension, VFC par
-  minute, et les phases de sommeil. Le format des enregistrements vient des mêmes trois projets
-  publics ; les chiffres restent à confirmer en portant la BT12. A21 ne touche jamais aux services
-  de mise à jour du logiciel (`e49a…`), ne remet rien à zéro et ne change aucune identité.
-- A21 n'écrit que sur `0x34F1`. Les services de mise à jour du logiciel de la montre (`e49a…`)
-  ne sont jamais touchés, et les commandes de remise à zéro ou de changement de nom, de numéro de
-  série ou d'adresse ne sont pas dans le code.
+- Les mesures de santé (groupe `0xC6`) : pas, calories, distance, fréquence cardiaque, SpO₂,
+  tension, VFC par minute, et phases de sommeil.
+  - Lecture : `01 c5 aa 01 08 <début> <fin>` donne le numéro de la dernière trame, puis
+    `01 c6 aa 01 0a <début> <fin> <trame>` pour chaque trame (une par jour sur la BT12).
+    Réponse en morceaux : `numéro de trame (2) | début (4) | enregistrements`, chaque enregistrement
+    étant `décalage en minutes (2) | masque de champs | champs`.
+  - En direct : la montre pousse d'elle-même la minute en cours, `01 c6 ac 01 00 | longueur |
+    instant (4) | masque | champs`, puis `01 c6 ac 01 fd | contrôle`.
+  - Sommeil : `01 c6 aa 04 08 <début> <fin>` ; morceaux numérotés sur deux octets, fin `fd fd`.
+    Sans sommeil enregistré, la montre répond `01 c6 aa 04 fd fd 00`.
+  - Vérifié sur la BT12 le 23/12 : les pas, les calories, la distance et la fréquence cardiaque se
+    relisent à la main dans les trames. Pas encore vus sur cette montre : sommeil, SpO₂, tension, VFC.
+  - L'horloge interne de la BT12 comptait en heure de Chine (UTC+8) alors que son écran affichait
+    l'heure juste : ses instants avaient sept heures de retard. A21 mesure cet écart sur ce que la
+    montre pousse (`WatchLink.clockSkew`) et recale les heures affichées. Après « Mettre la montre
+    à l'heure », les anciennes mesures gardent leur ancien décalage.
+  - Écran « Mesures » (`HealthActivity`) : fréquence en direct, chiffres d'ensemble, courbe
+    (`HeartChartView`), sommeil, détail minute par minute (`devices/HealthLog`). Les mesures
+    restent en mémoire vive : rien n'est écrit sur disque ni envoyé. Aucune donnée de santé réelle
+    ne figure dans ce dépôt : les tests utilisent des valeurs inventées.
+  - A21 ne touche jamais aux services de mise à jour du logiciel (`e49a…`), ne remet rien à zéro
+    et ne change aucune identité.
 
 Sources des trames, trois projets publics qui se recoupent, sur des montres de la même famille
 (même puce, mêmes services, modèle interne « lark ») :
@@ -157,6 +171,8 @@ rien n'a encore été essayé. Journal Android : `adb logcat -s A21Montre`.
 | `devices/GloryFitProReassembler.java` | rassemble les réponses en morceaux (Java pur) |
 | `devices/GloryFitProReading.java` | traduit les réponses de la montre (Java pur) |
 | `devices/GloryFitProHealth.java` | mesures de santé de la montre (Java pur) |
+| `devices/HealthLog.java` | mesures rangées minute par minute, chiffres d'ensemble (Java pur) |
+| `HealthActivity.java`, `HeartChartView.java` | écran Mesures et courbe de fréquence cardiaque |
 | `devices/HeyCyanFrame.java` | réponses courtes des lunettes (Java pur) |
 | `devices/VendorFault.java`, `VendorGuard.java` | retiennent les erreurs du SDK des lunettes |
 | `GlassesLink.java`, `GlassesActivity.java` | liaison et écran des lunettes (SDK HeyCyan) |
